@@ -26,7 +26,7 @@ sealed class DownloadProgress {
 }
 
 /**
- * Downloads and caches GGUF model files in app-private storage; never re-downloads a file
+ * Downloads and caches model files in app-private storage; never re-downloads a file
  * that's already present and valid. Mobile connections regularly drop multi-GB transfers
  * mid-stream, so a failed download keeps its `.part` file and resumes via an HTTP Range
  * request on the next attempt instead of restarting from zero.
@@ -61,23 +61,63 @@ class ModelRepository(private val context: Context) {
     /** Which model [downloadState] currently refers to, or null when nothing is downloading. */
     val currentDownload: StateFlow<ModelInfo?> = _currentDownload.asStateFlow()
 
-    @Volatile
+    private val _queuedDownloads = MutableStateFlow<List<ModelInfo>>(emptyList())
+
+    /** Models waiting for [currentDownload] to finish. */
+    val queuedDownloads: StateFlow<List<ModelInfo>> = _queuedDownloads.asStateFlow()
+
+    private val _downloadErrors = MutableStateFlow<Map<String, String>>(emptyMap())
+
+    /** Why each model's last download failed, by model id. Cleared when it's tried again. */
+    val downloadErrors: StateFlow<Map<String, String>> = _downloadErrors.asStateFlow()
+
+    private val downloadLock = Any()
     private var activeDownload: Job? = null
 
     /**
-     * Starts a download of [model] on [scope] unless one is already running, in which case the
-     * existing job is returned instead of starting a duplicate. Safe to call repeatedly (e.g.
-     * once from the service's `onStartCommand` and once from a UI retry tap).
+     * Starts downloading [model] on [scope]. If a download is already running, [model] waits its
+     * turn (unless it's the one running) and the running job is returned; it covers the whole
+     * queue. Safe to call repeatedly (e.g. once from the service's `onStartCommand` and once from
+     * a UI retry tap).
      */
-    fun ensureBackgroundDownload(model: ModelInfo, scope: CoroutineScope): Job {
-        activeDownload?.let { if (it.isActive) return it }
-        _currentDownload.value = model
-        val job = scope.launch {
-            download(model).collect { progress -> _downloadState.value = progress }
-            _currentDownload.value = null
+    fun ensureBackgroundDownload(model: ModelInfo, scope: CoroutineScope): Job = synchronized(downloadLock) {
+        activeDownload?.takeIf { it.isActive }?.let { running ->
+            if (_currentDownload.value?.id != model.id && _queuedDownloads.value.none { it.id == model.id }) {
+                _queuedDownloads.value += model
+            }
+            return running
         }
-        activeDownload = job
-        return job
+        begin(model)
+        scope.launch {
+            var next: ModelInfo? = model
+            while (next != null) {
+                val downloading = next
+                download(downloading).collect { progress ->
+                    if (progress is DownloadProgress.Failed) _downloadErrors.value += (downloading.id to progress.message)
+                    _downloadState.value = progress
+                }
+                next = takeNextQueued()
+            }
+        }.also { activeDownload = it }
+    }
+
+    /** Resets the shared state so nobody mistakes the previous download's "Complete" for this one's. */
+    private fun begin(model: ModelInfo) {
+        _downloadErrors.value -= model.id
+        _downloadState.value = DownloadProgress.InProgress(0, model.approxSizeBytes)
+        _currentDownload.value = model
+    }
+
+    private fun takeNextQueued(): ModelInfo? = synchronized(downloadLock) {
+        val next = _queuedDownloads.value.firstOrNull()
+        if (next == null) {
+            _currentDownload.value = null
+            activeDownload = null
+        } else {
+            _queuedDownloads.value = _queuedDownloads.value.drop(1)
+            begin(next)
+        }
+        next
     }
 
     fun download(model: ModelInfo): Flow<DownloadProgress> = flow {

@@ -36,8 +36,9 @@ class ChatRepository(
 
     suspend fun getSession(sessionId: Long): ChatSessionEntity? = chatSessionDao.getById(sessionId)
 
-    suspend fun addMessage(sessionId: Long, role: MessageRole, content: String) {
-        chatMessageDao.insert(
+    /** Returns the new message's id. */
+    suspend fun addMessage(sessionId: Long, role: MessageRole, content: String): Long {
+        val messageId = chatMessageDao.insert(
             ChatMessageEntity(
                 sessionId = sessionId,
                 role = role,
@@ -53,6 +54,7 @@ class ChatRepository(
             session?.title ?: truncate(content, TITLE_MAX_LENGTH)
         }
         chatSessionDao.touch(sessionId, title, truncate(content, PREVIEW_MAX_LENGTH), System.currentTimeMillis())
+        return messageId
     }
 
     /** Drops [message] and every message after it in its session, so an edited message can be resent. */

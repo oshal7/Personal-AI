@@ -6,17 +6,32 @@ import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import com.personalai.app.audio.MemoryRecording
+import com.personalai.app.audio.Microphone
+import com.personalai.app.journal.SpeechToText
+import com.personalai.app.journal.transcribeAll
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
-/** Wraps the system [SpeechRecognizer] for on-device voice input; never touches the network itself. */
-class SpeechInputManager(private val context: Context) {
+/**
+ * Voice input for chat. With a speech model downloaded, it records until the user taps stop and
+ * transcribes with that model. Until then it falls back to Android's [SpeechRecognizer], which
+ * ends by itself at the first pause.
+ */
+class SpeechInputManager(private val context: Context, private val speechToText: SpeechToText? = null) {
 
     sealed class State {
         data object Idle : State()
         data object Listening : State()
+        data object Transcribing : State()
         data class PartialResult(val text: String) : State()
         data class FinalResult(val text: String) : State()
         data class Error(val message: String) : State()
@@ -27,14 +42,44 @@ class SpeechInputManager(private val context: Context) {
 
     private var recognizer: SpeechRecognizer? = null
 
+    private val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main) }
+    private var dictation: Job? = null
+
+    @Volatile
+    private var finishRequested = false
+
     fun isAvailable(): Boolean = SpeechRecognizer.isRecognitionAvailable(context)
 
     fun startListening() {
+        if (dictation?.isActive == true) return
+        dictation = scope.launch {
+            if (speechToText?.isReady() == true) dictate(speechToText) else startSystemRecognizer()
+        }
+    }
+
+    private suspend fun dictate(speechToText: SpeechToText) {
+        finishRequested = false
+        try {
+            val recording = MemoryRecording()
+            _state.value = State.Listening
+            Microphone.record(shouldStop = { finishRequested || recording.isFull }, onSamples = recording::append)
+            _state.value = State.Transcribing
+            _state.value = State.FinalResult(speechToText.transcribeAll(recording))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _state.value = State.Error(e.message ?: "Voice input failed")
+        } finally {
+            speechToText.release()
+        }
+    }
+
+    private fun startSystemRecognizer() {
         if (!isAvailable()) {
             _state.value = State.Error("Voice input isn't available on this device")
             return
         }
-        stopListening()
+        releaseRecognizer()
 
         val newRecognizer = SpeechRecognizer.createSpeechRecognizer(context)
         recognizer = newRecognizer
@@ -74,7 +119,13 @@ class SpeechInputManager(private val context: Context) {
         newRecognizer.startListening(intent)
     }
 
-    fun stopListening() {
+    /** Ends voice input and keeps what was said: the text arrives as [State.FinalResult]. */
+    fun finishListening() {
+        finishRequested = true
+        recognizer?.stopListening()
+    }
+
+    private fun releaseRecognizer() {
         recognizer?.cancel()
         recognizer?.destroy()
         recognizer = null

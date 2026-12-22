@@ -11,8 +11,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- Requested lazily on first mic tap, used only for on-device voice input. -->
+    <!-- Requested on the first mic tap. Audio is recorded and transcribed on the phone only. The
+         foreground service keeps a journal recording going with the screen off, and the wake
+         lock keeps the processor awake while recording or transcribing. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- Reminders fire as real alarms even while the app is killed. SCHEDULE_EXACT_ALARM is a
          special access the user grants from system Settings on API 31+; AlarmScheduler falls
@@ -20,6 +24,11 @@
          reminders after a reboot, since AlarmManager alarms don't survive one. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- Apps that recordings can be sent to; see ConnectedApps. -->
+    <queries>
+        <package android:name="com.oshal.wander" />
+    </queries>
 
     <application
         android:name=".PersonalAiApplication"
@@ -35,6 +44,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.PersonalAI">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -46,6 +56,18 @@
              away from Recents while it's running. -->
         <service
             android:name=".service.ModelDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:stopWithTask="false" />
+
+        <service
+            android:name=".service.RecordingService"
+            android:exported="false"
+            android:foregroundServiceType="microphone"
+            android:stopWithTask="false" />
+
+        <service
+            android:name=".service.ProcessingService"
             android:exported="false"
             android:foregroundServiceType="dataSync"
             android:stopWithTask="false" />

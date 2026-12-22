@@ -10,6 +10,7 @@ import com.personalai.app.data.db.SpaceDao
 import com.personalai.app.data.db.SpaceEntity
 import com.personalai.app.data.db.TaskDao
 import com.personalai.app.data.db.TaskEntity
+import com.personalai.app.data.prefs.SpeechLanguage
 import com.personalai.app.data.prefs.UserPreferences
 import com.personalai.app.data.repository.ChatRepository
 import com.personalai.app.data.repository.ModelRepository
@@ -17,6 +18,7 @@ import com.personalai.app.data.repository.SpaceRepository
 import com.personalai.app.data.repository.TaskRepository
 import com.personalai.app.domain.model.ModelInfo
 import com.personalai.app.domain.model.ModelRegistry
+import com.personalai.app.journal.LlmCoordinator
 import com.personalai.app.voice.SpeechInputManager
 import com.personalai.app.voice.TtsManager
 import com.personalai.llama.LlamaSession
@@ -92,11 +94,21 @@ private class FakeChatSessionDao : ChatSessionDao {
     }
 }
 
-private class FakeTaskDao : TaskDao {
+internal class FakeTaskDao : TaskDao {
     private val nextId = AtomicLong(1)
     private val state = MutableStateFlow<List<TaskEntity>>(emptyList())
 
     override fun observeAll(): Flow<List<TaskEntity>> = state
+
+    override fun observeForRecording(recordingId: Long): Flow<List<TaskEntity>> =
+        state.map { tasks -> tasks.filter { it.sourceRecordingId == recordingId } }
+
+    override suspend fun getForRecording(recordingId: Long): List<TaskEntity> =
+        state.value.filter { it.sourceRecordingId == recordingId }
+
+    override suspend fun detachFromRecording(recordingId: Long) {
+        state.value = state.value.map { if (it.sourceRecordingId == recordingId) it.copy(sourceRecordingId = null) else it }
+    }
 
     override suspend fun insert(task: TaskEntity): Long {
         val id = nextId.getAndIncrement()
@@ -135,17 +147,24 @@ private class FakeSpaceDao : SpaceDao {
     }
 }
 
-private class FakeUserPreferences : UserPreferences {
+internal class FakeUserPreferences : UserPreferences {
     private val state = MutableStateFlow(ModelRegistry.default)
     override val activeModel: Flow<ModelInfo> = state
+
+    override val speechModel: Flow<ModelInfo> = MutableStateFlow(ModelRegistry.defaultSpeech)
+    override val speechLanguage: Flow<SpeechLanguage> = MutableStateFlow(SpeechLanguage.MIXED)
 
     override suspend fun setActiveModel(model: ModelInfo) {
         state.value = model
     }
+
+    override suspend fun setSpeechModel(model: ModelInfo) = Unit
+
+    override suspend fun setSpeechLanguage(language: SpeechLanguage) = Unit
 }
 
 /** Stands in for the JNI-backed session so the ViewModel's state-machine handling can be tested without native code. */
-private class FakeLlamaSession : LlamaSession {
+internal class FakeLlamaSession : LlamaSession {
     private val _state = MutableStateFlow<LlamaSession.State>(LlamaSession.State.Uninitialized)
     override val state: StateFlow<LlamaSession.State> = _state.asStateFlow()
 
@@ -161,8 +180,11 @@ private class FakeLlamaSession : LlamaSession {
         _state.value = LlamaSession.State.ModelReady
     }
 
+    val systemPrompts = mutableListOf<String>()
+
     override suspend fun setSystemPrompt(systemPrompt: String) {
         systemPromptCalls++
+        systemPrompts += systemPrompt
     }
 
     override fun sendUserPrompt(message: String, maxTokens: Int): Flow<String> =
@@ -212,6 +234,7 @@ class ChatViewModelTest {
         llamaSession: LlamaSession = FakeLlamaSession(),
         taskRepository: TaskRepository = fakeTaskRepository(),
         initialSessionId: Long = 0L,
+        llmCoordinator: LlmCoordinator = LlmCoordinator(llamaSession, fakeModelRepository(), fakeUserPreferences()),
     ) = ChatViewModel(
         chatRepository,
         fakeModelRepository(),
@@ -222,6 +245,7 @@ class ChatViewModelTest {
         fakeUserPreferences(),
         fakeSpaceRepository(),
         initialSessionId,
+        llmCoordinator = llmCoordinator,
     )
 
     @Test
@@ -313,5 +337,39 @@ class ChatViewModelTest {
 
         assertNull(viewModel.taskSuggestion.value)
         assertTrue(taskRepository.observeTasks().first().isEmpty())
+    }
+
+    @Test
+    fun `a chat gets its history back after the model was used for a recording`() = runTest {
+        val llamaSession = FakeLlamaSession()
+        val coordinator = LlmCoordinator(llamaSession, fakeModelRepository(), fakeUserPreferences())
+        val viewModel = viewModel(llamaSession = llamaSession, llmCoordinator = coordinator)
+        llamaSession.moveTo(LlamaSession.State.Initialized)
+        viewModel.onInputChange("my dog is called Bruno")
+        viewModel.sendMessage()
+
+        coordinator.generate("organise this", "a recording", maxTokens = 10)
+        viewModel.onInputChange("what is he called?")
+        viewModel.sendMessage()
+
+        val prompt = llamaSession.systemPrompts.last()
+        assertTrue(prompt.contains("User: my dog is called Bruno"))
+        assertTrue(prompt.contains("Assistant: ok"))
+        // The new question is sent as the actual message, so repeating it here would ask it twice.
+        assertTrue(!prompt.contains("what is he called?"))
+    }
+
+    @Test
+    fun `continuing the same chat does not rebuild its context`() = runTest {
+        val llamaSession = FakeLlamaSession()
+        val viewModel = viewModel(llamaSession = llamaSession)
+        llamaSession.moveTo(LlamaSession.State.Initialized)
+
+        repeat(3) {
+            viewModel.onInputChange("message $it")
+            viewModel.sendMessage()
+        }
+
+        assertEquals(1, llamaSession.systemPromptCalls)
     }
 }

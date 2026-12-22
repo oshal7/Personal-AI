@@ -16,6 +16,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -32,12 +33,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.personalai.app.R
+import com.personalai.app.data.prefs.SpeechLanguage
+import com.personalai.app.domain.model.ModelKind
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
     val models by viewModel.models.collectAsState()
     val isSwitching by viewModel.isSwitching.collectAsState()
+    val speechLanguage by viewModel.speechLanguage.collectAsState()
 
     Scaffold(
         topBar = {
@@ -51,29 +55,24 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
             )
         }
     ) { padding ->
-        Column(modifier = Modifier.padding(padding)) {
-            Text(
-                stringResource(R.string.settings_models_title),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-            Text(
-                stringResource(R.string.settings_models_subtitle),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            )
+        LazyColumn(
+            modifier = Modifier.padding(padding),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        ) {
             if (isSwitching) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.padding(end = 8.dp))
-                    Text(stringResource(R.string.settings_model_switching))
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
+                        CircularProgressIndicator(modifier = Modifier.padding(end = 8.dp))
+                        Text(stringResource(R.string.settings_model_switching))
+                    }
                 }
             }
-            LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
-                items(models, key = { it.model.id }) { item ->
+            item { SectionHeader(R.string.settings_language_title, R.string.settings_language_subtitle) }
+            item { LanguagePicker(speechLanguage, viewModel::setSpeechLanguage) }
+
+            for ((kind, title, subtitle) in modelSections) {
+                item(key = kind) { SectionHeader(title, subtitle) }
+                items(models.filter { it.model.kind == kind }, key = { it.model.id }) { item ->
                     ModelRow(
                         item = item,
                         switchDisabled = isSwitching,
@@ -83,6 +82,42 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                     )
                 }
             }
+        }
+    }
+}
+
+private val modelSections = listOf(
+    Triple(ModelKind.SPEECH, R.string.settings_speech_title, R.string.settings_speech_subtitle),
+    Triple(ModelKind.CHAT, R.string.settings_models_title, R.string.settings_models_subtitle),
+)
+
+@Composable
+private fun SectionHeader(titleRes: Int, subtitleRes: Int) {
+    Column(modifier = Modifier.padding(top = 16.dp, bottom = 4.dp)) {
+        Text(stringResource(titleRes), style = MaterialTheme.typography.titleMedium)
+        Text(
+            stringResource(subtitleRes),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
+}
+
+@Composable
+private fun LanguagePicker(selected: SpeechLanguage, onSelect: (SpeechLanguage) -> Unit) {
+    val labels = mapOf(
+        SpeechLanguage.MIXED to R.string.settings_language_mixed,
+        SpeechLanguage.HINDI to R.string.settings_language_hindi,
+        SpeechLanguage.ENGLISH to R.string.settings_language_english,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        labels.forEach { (language, label) ->
+            FilterChip(
+                selected = language == selected,
+                onClick = { onSelect(language) },
+                label = { Text(stringResource(label)) },
+            )
         }
     }
 }
@@ -102,7 +137,7 @@ private fun ModelRow(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(item.model.displayName, style = MaterialTheme.typography.titleSmall)
+                Text(item.model.displayName, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 if (item.isActive) {
                     Icon(
                         Icons.Filled.CheckCircle,
@@ -126,6 +161,8 @@ private fun ModelRow(
                     stringResource(R.string.settings_model_downloading, item.downloadPercent),
                     style = MaterialTheme.typography.bodySmall,
                 )
+            } else if (item.isQueued) {
+                Text(stringResource(R.string.settings_model_queued), style = MaterialTheme.typography.bodySmall)
             } else if (item.downloadError != null) {
                 Text(
                     stringResource(R.string.settings_model_error, item.downloadError),
@@ -148,7 +185,7 @@ private fun ModelRow(
                             Text(stringResource(R.string.settings_model_use))
                         }
                     }
-                    item.downloadPercent != null -> Unit
+                    item.downloadPercent != null || item.isQueued -> Unit
                     else -> {
                         OutlinedButton(onClick = onDownload) {
                             Text(stringResource(R.string.settings_model_download))

@@ -40,7 +40,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Calculate
-import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Menu
@@ -109,7 +108,6 @@ fun ChatScreen(
     viewModel: ChatViewModel,
     onOpenDrawer: () -> Unit,
     onNewChat: () -> Unit,
-    onOpenTasks: () -> Unit,
 ) {
     val messages by viewModel.messages.collectAsState()
     val streamingReply by viewModel.streamingReply.collectAsState()
@@ -119,6 +117,7 @@ fun ChatScreen(
     val voiceState by viewModel.voiceState.collectAsState()
     val ttsState by viewModel.ttsState.collectAsState()
     val activeSpaceName by viewModel.activeSpaceName.collectAsState()
+    val isModelBusyElsewhere by viewModel.isModelBusyElsewhere.collectAsState()
     val listState = rememberLazyListState()
     var speakingMessageId by remember { mutableStateOf<Long?>(null) }
 
@@ -158,9 +157,6 @@ fun ChatScreen(
                 actions = {
                     IconButton(onClick = onNewChat) {
                         Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.chat_new_chat))
-                    }
-                    IconButton(onClick = onOpenTasks) {
-                        Icon(Icons.Filled.Checklist, contentDescription = stringResource(R.string.chat_open_tasks))
                     }
                 },
             )
@@ -202,7 +198,7 @@ fun ChatScreen(
                                 ChatMessageEntity(sessionId = 0, role = MessageRole.ASSISTANT, content = streamingReply, timestampMillis = 0),
                             )
                         }
-                    } else if (sessionState is LlamaSession.State.ProcessingUserPrompt) {
+                    } else if (!isModelBusyElsewhere && sessionState is LlamaSession.State.ProcessingUserPrompt) {
                         item(key = "typing") { TypingIndicator() }
                     }
                 }
@@ -222,15 +218,34 @@ fun ChatScreen(
                 }
             }
 
-            if (sessionState.isBusy && sessionState !is LlamaSession.State.Generating && sessionState !is LlamaSession.State.ProcessingUserPrompt) {
+            val isLoading = sessionState.isBusy && sessionState !is LlamaSession.State.Generating && sessionState !is LlamaSession.State.ProcessingUserPrompt
+            val isTranscribing = voiceState is SpeechInputManager.State.Transcribing
+            if (isLoading || isModelBusyElsewhere || isTranscribing) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(12.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     CircularProgressIndicator(modifier = Modifier.padding(end = 8.dp).size(20.dp))
-                    Text(stringResource(R.string.model_loading))
+                    Text(
+                        stringResource(
+                            when {
+                                isTranscribing -> R.string.voice_transcribing
+                                isModelBusyElsewhere -> R.string.chat_model_busy
+                                else -> R.string.model_loading
+                            }
+                        )
+                    )
                 }
+            }
+
+            (voiceState as? SpeechInputManager.State.Error)?.let { error ->
+                Text(
+                    error.message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
             }
 
             if (voiceState is SpeechInputManager.State.Listening) {
@@ -254,8 +269,8 @@ fun ChatScreen(
                     shape = MaterialTheme.shapes.large,
                 )
 
-                val isGenerating = sessionState is LlamaSession.State.Generating ||
-                    sessionState is LlamaSession.State.ProcessingUserPrompt
+                val isGenerating = !isModelBusyElsewhere &&
+                    (sessionState is LlamaSession.State.Generating || sessionState is LlamaSession.State.ProcessingUserPrompt)
                 if (isGenerating) {
                     IconButton(onClick = viewModel::stopGeneration) {
                         Icon(
@@ -276,6 +291,7 @@ fun ChatScreen(
                         } else {
                             val isListening = voiceState is SpeechInputManager.State.Listening
                             IconButton(
+                                enabled = !isTranscribing,
                                 onClick = {
                                     if (isListening) {
                                         viewModel.stopVoiceInput()

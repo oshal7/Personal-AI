@@ -8,7 +8,7 @@ import com.personalai.app.domain.model.ModelInfo
 import com.personalai.app.domain.model.ModelRegistry
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 
 sealed class DownloadUiState {
@@ -21,8 +21,8 @@ sealed class DownloadUiState {
 /**
  * The download itself runs in `ModelDownloadService` so it survives the screen turning off or
  * this ViewModel/Activity being torn down; [startBackgroundDownload] just starts that service,
- * and [uiState] mirrors its progress via [ModelRepository.downloadState], which is shared with
- * (and kept current by) whichever component is actually running the download.
+ * and [uiState] mirrors its progress from [ModelRepository]. Other models may be downloading at
+ * the same time, so only what concerns [model] counts.
  */
 class ModelDownloadViewModel(
     private val modelRepository: ModelRepository,
@@ -31,22 +31,28 @@ class ModelDownloadViewModel(
 
     val model: ModelInfo = ModelRegistry.default
 
-    val uiState: StateFlow<DownloadUiState> = modelRepository.downloadState
-        .map { it.toUiState() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), modelRepository.downloadState.value.toUiState())
+    val uiState: StateFlow<DownloadUiState> = combine(
+        modelRepository.currentDownload,
+        modelRepository.queuedDownloads,
+        modelRepository.downloadState,
+        modelRepository.downloadErrors,
+    ) { _, _, _, _ -> currentUiState() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), currentUiState())
 
     fun startDownload() {
         if (uiState.value is DownloadUiState.Downloading) return
         startBackgroundDownload()
     }
 
-    private fun DownloadProgress?.toUiState(): DownloadUiState = when (this) {
-        null -> if (modelRepository.isDownloaded(model)) DownloadUiState.Done else DownloadUiState.Idle
-        is DownloadProgress.InProgress -> {
-            val percent = if (totalBytes > 0) (bytesRead * 100 / totalBytes).toInt().coerceIn(0, 100) else 0
-            DownloadUiState.Downloading(percent)
+    private fun currentUiState(): DownloadUiState {
+        if (modelRepository.isDownloaded(model)) return DownloadUiState.Done
+        modelRepository.downloadErrors.value[model.id]?.let { return DownloadUiState.Error(it) }
+        if (modelRepository.currentDownload.value?.id == model.id) {
+            val progress = modelRepository.downloadState.value as? DownloadProgress.InProgress
+            val percent = progress?.takeIf { it.totalBytes > 0 }?.let { (it.bytesRead * 100 / it.totalBytes).toInt().coerceIn(0, 100) }
+            return DownloadUiState.Downloading(percent ?: 0)
         }
-        is DownloadProgress.Complete -> DownloadUiState.Done
-        is DownloadProgress.Failed -> DownloadUiState.Error(message)
+        if (modelRepository.queuedDownloads.value.any { it.id == model.id }) return DownloadUiState.Downloading(0)
+        return DownloadUiState.Idle
     }
 }

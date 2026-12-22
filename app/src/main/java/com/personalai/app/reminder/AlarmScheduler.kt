@@ -6,8 +6,13 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 
+interface ReminderScheduler {
+    fun schedule(taskId: Long, title: String, triggerAtMillis: Long)
+    fun cancel(taskId: Long)
+}
+
 /** Schedules and cancels the real OS alarms backing task reminders. */
-class AlarmScheduler(private val context: Context) {
+class AlarmScheduler(private val context: Context) : ReminderScheduler {
 
     private val alarmManager = context.getSystemService(AlarmManager::class.java)
 
@@ -15,7 +20,7 @@ class AlarmScheduler(private val context: Context) {
     fun canScheduleExactAlarms(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
 
-    fun schedule(taskId: Long, title: String, triggerAtMillis: Long) {
+    override fun schedule(taskId: Long, title: String, triggerAtMillis: Long) {
         val pendingIntent = pendingIntentFor(taskId, title)
         if (canScheduleExactAlarms()) {
             alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
@@ -25,7 +30,7 @@ class AlarmScheduler(private val context: Context) {
         }
     }
 
-    fun cancel(taskId: Long) {
+    override fun cancel(taskId: Long) {
         alarmManager.cancel(pendingIntentFor(taskId, title = ""))
     }
 

@@ -1,75 +1,59 @@
 # Personal AI
 
-An offline, on-device personal assistant for Android. Runs a local LLM
-(via [llama.cpp](https://github.com/ggml-org/llama.cpp)) entirely on-device after a
-one-time model download — no internet required for chat, notes, calculations, or
-voice interaction.
+An offline, on-device personal assistant for Android. Talk for as long as you like and it
+turns the recording into a transcript, a summary, notes, to-dos and reminders. Everything runs
+on the phone; the internet is only needed once, to download the models.
 
-## Status
+## What it does
 
-This is **Phase 1** of a phased build-out: the core chat MVP.
+- **Journal**: records until you press stop, also with the screen off. The audio is saved as you
+  speak, so a crash or a flat battery costs at most the last moments.
+- **Transcripts** in English, Hindi or a mix, using [whisper.cpp](https://github.com/ggml-org/whisper.cpp).
+- **Notes, to-dos and reminders** picked out of each recording by the local chat model and saved
+  automatically, each with a link back to its recording. Reminders use real Android alarms.
+- **Chat** with a local model through [llama.cpp](https://github.com/ggml-org/llama.cpp), with
+  spaces (a named context with its own instructions) and dictation.
+- **Sending to other apps**: a recording can be shared to any app, with a shortcut for Wander.
 
-Implemented so far:
-- Gradle multi-module scaffold (`app` + `llama`)
-- `llama` module: JNI bridge to llama.cpp (vendored as a git submodule), built via CMake/NDK
-- Model download flow with progress reporting (`ModelRepository`, `ModelDownloadScreen`)
-- Streaming chat UI backed by the local model (`ChatScreen`, `ChatViewModel`)
-- Room-persisted chat history (`AppDatabase`, `ChatMessageEntity`/`ChatMessageDao`)
+## Models
 
-Not yet implemented (planned for later phases): notes/reminders, a deterministic
-calculator/unit-conversion/date-math tool layer, voice input/output, and a
-settings/model-management screen.
+Downloaded from Hugging Face in Settings, checked against a SHA-256, and kept in app-private storage.
 
-## Requirements
+| Purpose | Default | Alternative |
+| --- | --- | --- |
+| Speech | Whisper Large v3 Turbo (574 MB) | Whisper Small (190 MB): faster, more mistakes in Hindi |
+| Chat, notes and tasks | Llama 3.2 3B (2.0 GB) | Gemma 3 4B (2.5 GB): better at finding tasks and times, needs 8 GB+ RAM |
 
-- Android Studio (latest stable) with:
-  - Android SDK, compileSdk/targetSdk per `gradle/libs.versions.toml`
-  - NDK **29.0.13113456**
-  - CMake **3.31.6**
-- A physical **arm64-v8a** Android device with 6-8GB+ RAM for running the model.
-  Emulators are not a reliable substitute for performance/memory testing here.
+## Building
 
-## Setup
+Needs JDK 17, Android SDK 36, NDK **29.0.13113456** and CMake **3.31.6**.
 
-1. Clone the repo and initialize the llama.cpp submodule:
-   ```sh
-   git submodule update --init --recursive
-   ```
-2. Open the project root in Android Studio and let it sync (this requires
-   network access to `dl.google.com`/`maven.google.com`/`repo1.maven.org`).
-3. Build and run on a connected arm64-v8a device.
-4. On first launch, the app prompts to download the default model
-   (Llama 3.2 3B Instruct, Q4_K_M GGUF, ~2GB) from Hugging Face into
-   app-private storage. This requires internet access *once*; after that,
-   the app works fully offline.
-
-## Known gaps to address before relying on this build
-
-- **`ModelInfo.sha256` is empty** (`app/src/main/java/com/personalai/app/domain/model/ModelInfo.kt`).
-  This sandbox could not reach `huggingface.co` to compute/verify the real
-  checksum of the default model file. Checksum verification is skipped
-  gracefully when this field is blank, but it should be filled in with the
-  correct SHA-256 before shipping, so a corrupted/truncated download is caught.
-- **This scaffold has not been compiled.** The sandbox used to write this code
-  has no Android SDK/NDK installed and blocks `dl.google.com`/`maven.google.com`/
-  `huggingface.co`, so a real Gradle sync was not possible here. The JNI
-  bridge's native/Kotlin symbol names were manually cross-checked for
-  consistency, but a full build + run on a real device is required to confirm
-  everything compiles and works end-to-end.
-
-## Architecture
-
-See module layout:
-
-```
-app/        Kotlin/Compose UI, Room DB, repositories, ViewModels. No native code.
-llama/      Android library module wrapping llama.cpp via JNI. The only module
-            with externalNativeBuild/CMake. Vendors llama.cpp as a git submodule
-            pinned to a tagged release.
+```sh
+git submodule update --init --recursive
+./gradlew :app:testDebugUnitTest
+./gradlew :app:assembleDebug
 ```
 
-Key files:
-- `llama/src/main/cpp/llama_jni.cpp` — JNI bridge to llama.cpp
-- `llama/src/main/java/com/personalai/llama/LlamaSession.kt` — Kotlin-facing session API
-- `app/src/main/java/com/personalai/app/data/repository/ModelRepository.kt` — model download/checksum
-- `app/src/main/java/com/personalai/app/ui/chat/ChatViewModel.kt` — chat orchestration
+The app needs an **arm64-v8a** phone. Speech recognition also needs a processor with the
+dot-product and half-float instructions (most phones since about 2018); without them the app still
+records and plays back.
+
+CI builds an APK on each push to the branches listed in `.github/workflows/build-apk.yml`.
+
+## Structure
+
+```
+app/        Compose UI, Room database, repositories, services. No native code.
+llama/      llama.cpp behind JNI, for text generation.
+whisper/    whisper.cpp behind JNI, for speech recognition. Links its own ggml statically so it
+            can't clash with the one llama.cpp ships.
+```
+
+How a recording is processed, all under `app/src/main/java/com/personalai/app`:
+
+1. `service/RecordingService` writes microphone audio to a WAV file.
+2. `service/ProcessingService` runs `journal/JournalProcessor` in the background. Each step is
+   saved, so interrupted work continues where it stopped.
+3. `audio/SpeechChunker` cuts the audio at pauses and `journal/SpeechToText` transcribes each piece.
+4. `journal/InsightExtractor` asks the chat model for labelled lines. The model only copies time
+   phrases ("कल सुबह 10 बजे"); `journal/WhenParser` turns them into dates.

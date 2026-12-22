@@ -9,8 +9,15 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [ChatMessageEntity::class, ChatSessionEntity::class, TaskEntity::class, SpaceEntity::class],
-    version = 4,
+    entities = [
+        ChatMessageEntity::class,
+        ChatSessionEntity::class,
+        TaskEntity::class,
+        SpaceEntity::class,
+        RecordingEntity::class,
+        NoteEntity::class,
+    ],
+    version = 5,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -19,11 +26,13 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun chatSessionDao(): ChatSessionDao
     abstract fun taskDao(): TaskDao
     abstract fun spaceDao(): SpaceDao
+    abstract fun recordingDao(): RecordingDao
+    abstract fun noteDao(): NoteDao
 
     companion object {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "personal_ai.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
     }
 }
@@ -112,5 +121,39 @@ private val MIGRATION_3_4 = object : Migration(3, 4) {
             """.trimIndent()
         )
         db.execSQL("ALTER TABLE chat_sessions ADD COLUMN spaceId INTEGER")
+    }
+}
+
+/** Adds voice recordings and notes, and links tasks to the recording they came from. */
+private val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS recordings (
+                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                title TEXT NOT NULL,
+                audioFileName TEXT,
+                createdAtMillis INTEGER NOT NULL,
+                durationMillis INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                transcript TEXT NOT NULL,
+                transcribedSamples INTEGER NOT NULL,
+                summary TEXT NOT NULL,
+                error TEXT
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS notes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                body TEXT NOT NULL,
+                sourceRecordingId INTEGER,
+                createdAtMillis INTEGER NOT NULL,
+                updatedAtMillis INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL("ALTER TABLE tasks ADD COLUMN sourceRecordingId INTEGER")
     }
 }

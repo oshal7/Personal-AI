@@ -8,4 +8,10 @@ class Converters {
 
     @TypeConverter
     fun stringToRole(value: String): MessageRole = MessageRole.valueOf(value)
+
+    @TypeConverter
+    fun recordingStatusToString(status: RecordingStatus): String = status.name
+
+    @TypeConverter
+    fun stringToRecordingStatus(value: String): RecordingStatus = RecordingStatus.valueOf(value)
 }

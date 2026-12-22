@@ -11,6 +11,8 @@ import com.personalai.app.data.repository.SpaceRepository
 import com.personalai.app.data.repository.TaskRepository
 import com.personalai.app.domain.model.SYSTEM_PROMPT
 import com.personalai.app.domain.tools.TaskSuggestionDetector
+import com.personalai.app.journal.LlmCoordinator
+import com.personalai.app.journal.TranscriptSplitter
 import com.personalai.app.voice.SpeechInputManager
 import com.personalai.app.voice.TtsManager
 import com.personalai.llama.LlamaSession
@@ -23,18 +25,21 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+private const val MAX_HISTORY_TOKENS = 1_500
+
 /** A [sessionId] of 0 means "new, unsaved chat" — no row is created until the first message is sent. */
 class ChatViewModel(
     private val chatRepository: ChatRepository,
-    private val modelRepository: ModelRepository,
+    modelRepository: ModelRepository,
     private val llamaSession: LlamaSession,
     private val taskRepository: TaskRepository,
     private val speechInputManager: SpeechInputManager,
     private val ttsManager: TtsManager,
-    private val userPreferences: UserPreferences,
+    userPreferences: UserPreferences,
     private val spaceRepository: SpaceRepository,
     initialSessionId: Long = 0L,
     initialSpaceId: Long? = null,
+    private val llmCoordinator: LlmCoordinator = LlmCoordinator(llamaSession, modelRepository, userPreferences),
 ) : ViewModel() {
 
     private val _sessionId = MutableStateFlow(initialSessionId)
@@ -42,6 +47,11 @@ class ChatViewModel(
 
     /** The space this chat belongs to, if any. Resolved once at init: from the existing session row when resuming, or from [initialSpaceId] for a brand-new chat. */
     private var spaceId: Long? = initialSpaceId
+
+    private var basePrompt = SYSTEM_PROMPT
+
+    /** The message being sent right now, which isn't part of the history yet. */
+    private var unansweredMessage: Long? = null
 
     private val _activeSpaceName = MutableStateFlow<String?>(null)
     val activeSpaceName: StateFlow<String?> = _activeSpaceName.asStateFlow()
@@ -51,6 +61,9 @@ class ChatViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val sessionState: StateFlow<LlamaSession.State> = llamaSession.state
+
+    /** True while the model is busy organising a recording and can't chat. */
+    val isModelBusyElsewhere: StateFlow<Boolean> = llmCoordinator.isWorkingInBackground
 
     private val _streamingReply = MutableStateFlow("")
     val streamingReply: StateFlow<String> = _streamingReply.asStateFlow()
@@ -71,30 +84,11 @@ class ChatViewModel(
             }
             val space = spaceId?.let { spaceRepository.getSpace(it) }
             _activeSpaceName.value = space?.name
-            val systemPrompt = if (space != null && space.skillContent.isNotBlank()) {
-                "$SYSTEM_PROMPT\n\nAdditional context for this conversation:\n${space.skillContent}"
-            } else {
-                SYSTEM_PROMPT
+            if (space != null && space.skillContent.isNotBlank()) {
+                basePrompt = "$SYSTEM_PROMPT\n\nAdditional context for this conversation:\n${space.skillContent}"
             }
-
-            // The native backend finishes initializing asynchronously, so wait for it to
-            // leave Uninitialized/Initializing instead of checking the state once at a
-            // potentially-too-early instant (which left ModelReady unreachable).
-            val readyToLoad = llamaSession.state.first {
-                it !is LlamaSession.State.Uninitialized && it !is LlamaSession.State.Initializing
-            }
-            when (readyToLoad) {
-                is LlamaSession.State.Initialized -> {
-                    val activeModel = userPreferences.activeModel.first()
-                    val modelFile = modelRepository.localFile(activeModel)
-                    llamaSession.loadModel(modelFile.absolutePath)
-                    llamaSession.setSystemPrompt(systemPrompt)
-                }
-                // The model is already loaded from a previous chat — re-apply this chat's own
-                // system prompt so switching between spaces actually changes their context.
-                is LlamaSession.State.ModelReady -> llamaSession.setSystemPrompt(systemPrompt)
-                else -> Unit
-            }
+            // Loads the model if needed, so it's ready by the time the first message is typed.
+            llmCoordinator.withConversation(this@ChatViewModel, ::systemPromptWithHistory)
         }
 
         viewModelScope.launch {
@@ -111,16 +105,32 @@ class ChatViewModel(
         }
     }
 
+    /**
+     * The model only remembers one conversation, so when this chat is reopened, or a recording was
+     * processed in between, its recent messages are handed back as part of the system prompt.
+     */
+    private suspend fun systemPromptWithHistory(): String {
+        val id = _sessionId.value
+        if (id == 0L) return basePrompt
+        val history = chatRepository.observeMessages(id).first()
+            .filter { it.id != unansweredMessage }
+            .map { "${if (it.role == MessageRole.USER) "User" else "Assistant"}: ${it.content}" }
+        var tokens = 0
+        val recent = history.takeLastWhile { line ->
+            tokens += TranscriptSplitter.estimateTokens(line)
+            tokens <= MAX_HISTORY_TOKENS
+        }
+        if (recent.isEmpty()) return basePrompt
+        return "$basePrompt\n\nThe conversation so far:\n${recent.joinToString("\n")}"
+    }
+
     fun onInputChange(text: String) {
         _inputText.value = text
     }
 
     fun startVoiceInput() = speechInputManager.startListening()
 
-    fun stopVoiceInput() {
-        speechInputManager.stopListening()
-        speechInputManager.resetToIdle()
-    }
+    fun stopVoiceInput() = speechInputManager.finishListening()
 
     fun dismissTaskSuggestion() {
         _taskSuggestion.value = null
@@ -145,6 +155,7 @@ class ChatViewModel(
     fun startEditingMessage(message: ChatMessageEntity) {
         viewModelScope.launch {
             chatRepository.deleteFromMessage(message)
+            llmCoordinator.forget(this@ChatViewModel)
             _inputText.value = message.content
         }
     }
@@ -163,15 +174,18 @@ class ChatViewModel(
         _inputText.value = ""
         viewModelScope.launch {
             val id = ensureSessionId()
-            chatRepository.addMessage(id, MessageRole.USER, text)
+            unansweredMessage = chatRepository.addMessage(id, MessageRole.USER, text)
 
             TaskSuggestionDetector.detect(text)?.let { suggestion -> _taskSuggestion.value = suggestion }
 
             val builder = StringBuilder()
-            llamaSession.sendUserPrompt(text).collect { token ->
-                builder.append(token)
-                _streamingReply.value = builder.toString()
+            llmCoordinator.withConversation(this@ChatViewModel, ::systemPromptWithHistory) {
+                llamaSession.sendUserPrompt(text).collect { token ->
+                    builder.append(token)
+                    _streamingReply.value = builder.toString()
+                }
             }
+            unansweredMessage = null
 
             val reply = builder.toString()
             _streamingReply.value = ""

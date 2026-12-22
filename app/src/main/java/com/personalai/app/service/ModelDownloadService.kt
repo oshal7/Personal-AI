@@ -16,8 +16,12 @@ import com.personalai.app.domain.model.ModelInfo
 import com.personalai.app.domain.model.ModelRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /**
@@ -36,37 +40,42 @@ class ModelDownloadService : Service() {
         createNotificationChannel()
     }
 
+    private var watcher: Job? = null
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val modelRepository = (application as PersonalAiApplication).modelRepository
+        val app = application as PersonalAiApplication
         val model = ModelRegistry.byId(intent?.getStringExtra(EXTRA_MODEL_ID) ?: ModelRegistry.default.id)
 
-        startForeground(NOTIFICATION_ID, buildProgressNotification(percent = null))
+        startForeground(NOTIFICATION_ID, buildProgressNotification(model, percent = null))
 
-        serviceScope.launch {
-            modelRepository.downloadState.collect { progress ->
-                when (progress) {
-                    null -> Unit
-                    is DownloadProgress.InProgress -> {
-                        val percent = if (progress.totalBytes > 0) {
-                            (progress.bytesRead * 100 / progress.totalBytes).toInt().coerceIn(0, 100)
-                        } else null
-                        notificationManager.notify(NOTIFICATION_ID, buildProgressNotification(percent))
-                    }
-                    is DownloadProgress.Complete -> {
-                        postFinalNotification(getString(R.string.model_download_notification_complete))
-                        stopSelf()
-                    }
-                    is DownloadProgress.Failed -> {
-                        postFinalNotification(getString(R.string.model_download_error, progress.message))
-                        stopSelf()
-                    }
-                }
-            }
-        }
-
-        modelRepository.ensureBackgroundDownload(model, serviceScope)
+        // Started before watching, so the watcher never sees a previous download's final state.
+        val download = app.modelRepository.ensureBackgroundDownload(model, serviceScope)
+        if (watcher?.isActive != true) watcher = serviceScope.launch { watch(app, download) }
 
         return START_REDELIVER_INTENT
+    }
+
+    /** Mirrors progress into the notification until every queued model is done, then stops the service. */
+    private suspend fun watch(app: PersonalAiApplication, download: Job) {
+        val progress = serviceScope.launch {
+            combine(app.modelRepository.currentDownload, app.modelRepository.downloadState) { model, state ->
+                val percent = (state as? DownloadProgress.InProgress)?.takeIf { it.totalBytes > 0 }
+                    ?.let { (it.bytesRead * 100 / it.totalBytes).toInt().coerceIn(0, 100) }
+                model to percent
+            }.distinctUntilChanged().collect { (model, percent) ->
+                if (model != null) notificationManager.notify(NOTIFICATION_ID, buildProgressNotification(model, percent))
+            }
+        }
+        download.join()
+        progress.cancelAndJoin()
+
+        val error = app.modelRepository.downloadErrors.value.values.lastOrNull()
+        postFinalNotification(
+            if (error == null) getString(R.string.model_download_notification_complete) else getString(R.string.model_download_error, error)
+        )
+        // Recordings may have been waiting for exactly this model.
+        ProcessingService.startIfNeeded(app)
+        stopSelf()
     }
 
     override fun onDestroy() {
@@ -85,7 +94,7 @@ class ModelDownloadService : Service() {
         notificationManager.createNotificationChannel(channel)
     }
 
-    private fun buildProgressNotification(percent: Int?): Notification {
+    private fun buildProgressNotification(model: ModelInfo, percent: Int?): Notification {
         val text = if (percent != null) {
             getString(R.string.model_download_progress, percent)
         } else {
@@ -93,7 +102,7 @@ class ModelDownloadService : Service() {
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle(getString(R.string.model_download_notification_title))
+            .setContentTitle(model.displayName)
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

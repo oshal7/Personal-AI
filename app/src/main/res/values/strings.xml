@@ -10,7 +10,7 @@
     <string name="model_loading">Loading model…</string>
 
     <string name="model_download_notification_channel">Model download</string>
-    <string name="model_download_notification_title">Downloading offline model</string>
+    <string name="model_download_notification_title">Offline models</string>
     <string name="model_download_notification_starting">Starting download…</string>
     <string name="model_download_notification_complete">Model download complete</string>
 
@@ -23,7 +23,6 @@
     <string name="chat_greeting_subtitle">What would you like to do today?</string>
     <string name="chat_new_chat">New chat</string>
     <string name="chat_open_history">History</string>
-    <string name="chat_open_tasks">Tasks</string>
 
     <string name="category_summarize_title">Summarize</string>
     <string name="category_summarize_subtitle">Condense long text into key points</string>
@@ -58,7 +57,7 @@
     <string name="spaces_add_cancel">Cancel</string>
 
     <string name="tasks_title">Tasks</string>
-    <string name="tasks_empty">Suggested tasks from your chats will show up here</string>
+    <string name="tasks_empty">Tasks from your recordings and chats show up here</string>
     <string name="tasks_delete">Delete task</string>
     <string name="tasks_add_title">New task</string>
     <string name="tasks_add_label">What do you need to do?</string>
@@ -81,7 +80,7 @@
 
     <string name="settings_title">Settings</string>
     <string name="settings_open">Settings</string>
-    <string name="settings_models_title">Offline models</string>
+    <string name="settings_models_title">Chat and organising</string>
     <string name="settings_models_subtitle">Download a model once to use it without internet. Switch anytime — only one model runs at a time.</string>
     <string name="settings_model_size">%1$.1f GB</string>
     <string name="settings_model_active">Active</string>
@@ -91,4 +90,101 @@
     <string name="settings_model_downloading">Downloading… %1$d%%</string>
     <string name="settings_model_switching">Switching model…</string>
     <string name="settings_model_error">Download failed: %1$s</string>
+    <string name="settings_model_queued">Waiting for the current download…</string>
+    <string name="settings_speech_title">Speech to text</string>
+    <string name="settings_speech_subtitle">Turns recordings and chat voice input into text, without internet.</string>
+    <string name="settings_language_title">Language you speak</string>
+    <string name="settings_language_subtitle">Hindi + English picks the main language for each stretch of speech. It takes longer than choosing one.</string>
+    <string name="settings_language_mixed">Hindi + English</string>
+    <string name="settings_language_hindi">Hindi</string>
+    <string name="settings_language_english">English</string>
+
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
+    <string name="dismiss">Dismiss</string>
+    <string name="back">Back</string>
+    <string name="more_actions">More</string>
+    <string name="open_source_recording">Open the recording this came from</string>
+    <string name="voice_transcribing">Turning speech into text…</string>
+    <string name="chat_model_busy">Organising a recording. Chat is available again in a moment.</string>
+
+    <string name="tab_journal">Journal</string>
+    <string name="tab_chat">Chat</string>
+    <string name="tab_notes">Notes</string>
+    <string name="tab_tasks">Tasks</string>
+
+    <string name="journal_title">Journal</string>
+    <string name="journal_empty">Tap the microphone and talk for as long as you like. You\'ll get a transcript, a summary, notes and tasks.</string>
+    <string name="journal_unsupported">This phone\'s processor can\'t run the speech model. You can still record and play back audio.</string>
+    <string name="journal_models_title">Finish setting up</string>
+    <string name="journal_models_both">You can record now. To turn recordings into text, notes and tasks, download the offline models once.</string>
+    <string name="journal_models_speech">You can record now. To turn recordings into text, download the speech model once.</string>
+    <string name="journal_models_chat">To get summaries, notes and tasks from your recordings, download the chat model once.</string>
+    <string name="journal_models_download">Download (%1$d MB)</string>
+    <string name="journal_models_downloading">Downloading. Waiting recordings are processed as soon as it\'s done.</string>
+
+    <string name="recording_channel">Recording</string>
+    <string name="recording_start">Start recording</string>
+    <string name="recording_hint">Tap to record</string>
+    <string name="recording_in_progress">Recording</string>
+    <string name="recording_paused">Recording paused</string>
+    <string name="recording_active_hint">Pauses are fine. Recording continues until you stop it, even with the screen off.</string>
+    <string name="recording_paused_hint">Paused</string>
+    <string name="recording_pause">Pause</string>
+    <string name="recording_resume">Resume</string>
+    <string name="recording_stop">Stop and save</string>
+    <string name="recording_start_failed">Recording couldn\'t start. Check that microphone access is allowed.</string>
+    <string name="recording_stopped_early">Recording stopped early, and everything up to that point was saved. %1$s</string>
+    <string name="recording_mic_denied">Recording needs microphone access. You can allow it in Android\'s settings for this app.</string>
+    <string name="recording_rename">Rename</string>
+    <string name="recording_start_over">Process again</string>
+    <string name="recording_start_over_message">This replaces the transcript and summary, plus the notes and unfinished tasks that came from this recording.</string>
+    <string name="recording_delete_audio">Delete audio</string>
+    <string name="recording_delete_audio_message">This frees up storage. The transcript, summary, notes and tasks stay.</string>
+    <string name="recording_delete">Delete recording</string>
+    <string name="recording_delete_message">This deletes the audio, transcript and summary. Notes and tasks made from it stay.</string>
+    <string name="playback_play">Play</string>
+    <string name="playback_pause">Pause</string>
+    <string name="send_to_app">Send to %1$s</string>
+
+    <string name="section_summary">Summary</string>
+    <string name="section_tasks">To-dos and reminders</string>
+    <string name="section_notes">Notes</string>
+    <string name="section_transcript">Transcript</string>
+
+    <string name="status_queued">Waiting to be processed</string>
+    <string name="status_transcribing">Turning speech into text…</string>
+    <string name="status_extracting">Finding notes and tasks…</string>
+    <string name="status_needs_speech_model">Recorded. Needs the speech model to continue.</string>
+    <string name="status_needs_chat_model">Transcript ready. Needs the chat model for a summary and tasks.</string>
+    <string name="status_no_speech">No speech found</string>
+    <string name="status_failed">Couldn\'t finish: %1$s</string>
+
+    <string name="processing_channel">Processing recordings</string>
+    <string name="processing_title">Organising your journal</string>
+    <string name="processing_text">Working on this phone, without internet</string>
+    <string name="processing_ready_channel">Recording ready</string>
+    <string name="processing_ready_summary">Transcript and summary are ready</string>
+    <string name="processing_ready_counts">Added %1$s</string>
+    <plurals name="count_reminders">
+        <item quantity="one">%1$d reminder</item>
+        <item quantity="other">%1$d reminders</item>
+    </plurals>
+    <plurals name="count_todos">
+        <item quantity="one">%1$d to-do</item>
+        <item quantity="other">%1$d to-dos</item>
+    </plurals>
+    <plurals name="count_notes">
+        <item quantity="one">%1$d note</item>
+        <item quantity="other">%1$d notes</item>
+    </plurals>
+
+    <string name="notes_title">Notes</string>
+    <string name="notes_empty">Notes from your recordings show up here, along with any you type.</string>
+    <string name="notes_add">New note</string>
+    <string name="notes_edit">Edit note</string>
+    <string name="notes_delete">Delete note</string>
+    <string name="tasks_filter_all">All</string>
+    <string name="tasks_filter_todos">To-dos</string>
+    <string name="tasks_filter_reminders">Reminders</string>
 </resources>
