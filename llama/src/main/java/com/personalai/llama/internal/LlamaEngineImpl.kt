@@ -3,6 +3,7 @@ package com.personalai.llama.internal
 import android.content.Context
 import android.util.Log
 import com.personalai.llama.LlamaSession
+import com.personalai.llama.PromptException
 import com.personalai.llama.LlamaSession.State
 import com.personalai.llama.UnsupportedModelException
 import kotlinx.coroutines.CancellationException
@@ -29,7 +30,7 @@ import java.io.IOException
  *
  * @see llama_jni.cpp for the native implementation.
  */
-internal class LlamaEngineImpl private constructor() : LlamaSession {
+internal class LlamaEngineImpl private constructor(nativeLibraryDir: String) : LlamaSession {
 
     companion object {
         private const val TAG = "LlamaEngineImpl"
@@ -39,15 +40,16 @@ internal class LlamaEngineImpl private constructor() : LlamaSession {
 
         internal fun getInstance(context: Context): LlamaSession =
             instance ?: synchronized(this) {
-                instance ?: LlamaEngineImpl().also { instance = it }
+                instance ?: LlamaEngineImpl(context.applicationInfo.nativeLibraryDir).also { instance = it }
             }
     }
 
-    private external fun init()
+    private external fun init(nativeLibraryDir: String)
     private external fun load(modelPath: String): Int
     private external fun prepare(): Int
+    private external fun loadProjector(path: String): Int
     private external fun processSystemPrompt(systemPrompt: String): Int
-    private external fun processUserPrompt(userPrompt: String, maxTokens: Int): Int
+    private external fun processUserPrompt(userPrompt: String, imagePath: String?, maxTokens: Int, temperature: Float): Int
     private external fun generateNextToken(): String?
     private external fun unload()
     private external fun shutdown()
@@ -62,14 +64,24 @@ internal class LlamaEngineImpl private constructor() : LlamaSession {
     private val llamaDispatcher = Dispatchers.IO.limitedParallelism(1)
     private val llamaScope = CoroutineScope(llamaDispatcher + SupervisorJob())
 
+    /** Set when the native library doesn't load, which trying again can't fix. */
+    private var isUnavailable = false
+
     init {
         llamaScope.launch {
             check(_state.value is State.Uninitialized) { "Already initialized" }
             _state.value = State.Initializing
-            System.loadLibrary("personalai_llama")
-            init()
-            _state.value = State.Initialized
-            Log.i(TAG, "Native llama backend ready")
+            try {
+                System.loadLibrary("personalai_llama")
+                init(nativeLibraryDir)
+                _state.value = State.Initialized
+                Log.i(TAG, "Native llama backend ready")
+            } catch (e: LinkageError) {
+                // The rest of the app works without it, so this phone still gets recordings and notes.
+                Log.e(TAG, "This device can't run the chat model", e)
+                isUnavailable = true
+                _state.value = State.Error(IOException("This phone can't run the chat model", e))
+            }
         }
     }
 
@@ -104,17 +116,23 @@ internal class LlamaEngineImpl private constructor() : LlamaSession {
         _state.value = State.ModelReady
     }
 
-    override fun sendUserPrompt(message: String, maxTokens: Int): Flow<String> = flow {
+    override suspend fun loadVision(pathToProjector: String) = withContext(llamaDispatcher) {
+        check(_state.value is State.ModelReady) { "Cannot load photo support in state ${_state.value}" }
+        if (loadProjector(pathToProjector) != 0) throw IOException("Couldn't load photo support")
+    }
+
+    override fun sendUserPrompt(message: String, maxTokens: Int, imagePath: String?, temperature: Float): Flow<String> = flow {
         require(message.isNotBlank()) { "Cannot send an empty message" }
         check(_state.value is State.ModelReady) { "Cannot send a message in state ${_state.value}" }
 
         cancelGeneration = false
         try {
             _state.value = State.ProcessingUserPrompt
-            if (processUserPrompt(message, maxTokens) != 0) {
-                Log.e(TAG, "Failed to process user prompt")
+            val error = processUserPrompt(message, imagePath, maxTokens, temperature)
+            if (error != 0) {
+                // The model itself is fine, so the next message can still work.
                 _state.value = State.ModelReady
-                return@flow
+                throw PromptException(if (imagePath != null) "The photo couldn't be read" else "The message couldn't be processed ($error)")
             }
 
             _state.value = State.Generating
@@ -125,6 +143,8 @@ internal class LlamaEngineImpl private constructor() : LlamaSession {
             _state.value = State.ModelReady
         } catch (e: CancellationException) {
             _state.value = State.ModelReady
+            throw e
+        } catch (e: PromptException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Error during generation", e)
@@ -146,7 +166,7 @@ internal class LlamaEngineImpl private constructor() : LlamaSession {
                     unload()
                     _state.value = State.Initialized
                 }
-                is State.Error -> _state.value = State.Initialized
+                is State.Error -> if (!isUnavailable) _state.value = State.Initialized
                 else -> Log.w(TAG, "cleanUp() called in state $s; ignoring")
             }
         }
@@ -157,6 +177,7 @@ internal class LlamaEngineImpl private constructor() : LlamaSession {
         runBlocking(llamaDispatcher) {
             when (_state.value) {
                 is State.Uninitialized -> {}
+                is State.Error -> if (!isUnavailable) { unload(); shutdown() }
                 is State.Initialized -> shutdown()
                 else -> { unload(); shutdown() }
             }

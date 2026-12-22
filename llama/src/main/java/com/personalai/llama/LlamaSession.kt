@@ -1,6 +1,7 @@
 package com.personalai.llama
 
 import com.personalai.llama.LlamaSession.State
+import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -18,8 +19,24 @@ interface LlamaSession {
     /** Sets the system prompt. Must be called once, immediately after [loadModel]. */
     suspend fun setSystemPrompt(systemPrompt: String)
 
-    /** Sends a user message and streams the assistant's reply token by token. */
-    fun sendUserPrompt(message: String, maxTokens: Int = DEFAULT_MAX_TOKENS): Flow<String>
+    /**
+     * Lets the loaded model look at images, using the projector file made for it. Does nothing if
+     * that was done already; unloading the model undoes it.
+     */
+    suspend fun loadVision(pathToProjector: String)
+
+    /**
+     * Sends a user message and streams the assistant's reply token by token.
+     *
+     * @param imagePath a JPEG or PNG the message is about. Needs [loadVision].
+     * @param temperature low for precise work such as extracting tasks, higher for conversation.
+     */
+    fun sendUserPrompt(
+        message: String,
+        maxTokens: Int = DEFAULT_MAX_TOKENS,
+        imagePath: String? = null,
+        temperature: Float = DEFAULT_TEMPERATURE,
+    ): Flow<String>
 
     /**
      * Cancels an in-flight [sendUserPrompt] generation after the current token finishes.
@@ -47,7 +64,8 @@ interface LlamaSession {
     }
 
     companion object {
-        const val DEFAULT_MAX_TOKENS = 512
+        const val DEFAULT_MAX_TOKENS = 1024
+        const val DEFAULT_TEMPERATURE = 0.7f
     }
 }
 
@@ -60,3 +78,6 @@ val State.isBusy: Boolean
         this is State.Generating
 
 class UnsupportedModelException : Exception()
+
+/** One message couldn't be processed, for example because it was too long. The model stays usable. */
+class PromptException(message: String) : IOException(message)

@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The downloaded model file lives outside backup scope; it's multi-GB and re-downloadable. -->
+<!-- The downloaded model file lives outside backup scope; it's multi-GB and re-downloadable.
+     Recorded audio is left out too: a few entries would exceed Android's 25 MB backup limit. -->
 <full-backup-content>
     <exclude domain="file" path="models/" />
+    <exclude domain="file" path="recordings/" />
+    <exclude domain="file" path="images/" />
 </full-backup-content>

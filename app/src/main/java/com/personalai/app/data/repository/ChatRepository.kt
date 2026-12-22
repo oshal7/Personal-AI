@@ -14,6 +14,7 @@ private const val PREVIEW_MAX_LENGTH = 80
 class ChatRepository(
     private val chatMessageDao: ChatMessageDao,
     private val chatSessionDao: ChatSessionDao,
+    private val deleteImages: (List<String>) -> Unit = {},
 ) {
 
     fun observeSessions(): Flow<List<ChatSessionEntity>> = chatSessionDao.observeAll()
@@ -36,13 +37,15 @@ class ChatRepository(
 
     suspend fun getSession(sessionId: Long): ChatSessionEntity? = chatSessionDao.getById(sessionId)
 
-    suspend fun addMessage(sessionId: Long, role: MessageRole, content: String) {
-        chatMessageDao.insert(
+    /** Returns the new message's id. */
+    suspend fun addMessage(sessionId: Long, role: MessageRole, content: String, imageFileName: String? = null): Long {
+        val messageId = chatMessageDao.insert(
             ChatMessageEntity(
                 sessionId = sessionId,
                 role = role,
                 content = content,
                 timestampMillis = System.currentTimeMillis(),
+                imageFileName = imageFileName,
             )
         )
 
@@ -53,14 +56,17 @@ class ChatRepository(
             session?.title ?: truncate(content, TITLE_MAX_LENGTH)
         }
         chatSessionDao.touch(sessionId, title, truncate(content, PREVIEW_MAX_LENGTH), System.currentTimeMillis())
+        return messageId
     }
 
     /** Drops [message] and every message after it in its session, so an edited message can be resent. */
     suspend fun deleteFromMessage(message: ChatMessageEntity) {
+        deleteImages(chatMessageDao.getImages(message.sessionId, message.id))
         chatMessageDao.deleteFromMessage(message.sessionId, message.id)
     }
 
     suspend fun deleteSession(sessionId: Long) {
+        deleteImages(chatMessageDao.getImages(sessionId))
         chatMessageDao.deleteForSession(sessionId)
         chatSessionDao.deleteById(sessionId)
     }

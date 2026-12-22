@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - claude/offline-ai-apk-ollama-2yb22k
+      - claude/adoring-thompson-l93dv4
 
 jobs:
   build:
@@ -25,6 +26,9 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # The default also asks for "tools", which Google has removed.
+          packages: platform-tools
 
       - name: Install Android SDK platform/build-tools/NDK/CMake
         run: |
@@ -66,6 +70,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish APK as a GitHub Release asset
+        if: github.ref_name == github.event.repository.default_branch
         uses: softprops/action-gh-release@v2
         with:
           tag_name: apk-${{ github.run_id }}

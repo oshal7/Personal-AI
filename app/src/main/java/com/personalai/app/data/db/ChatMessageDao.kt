@@ -10,6 +10,9 @@ interface ChatMessageDao {
     @Query("SELECT * FROM chat_messages WHERE sessionId = :sessionId ORDER BY timestampMillis ASC")
     fun observeForSession(sessionId: Long): Flow<List<ChatMessageEntity>>
 
+    @Query("SELECT imageFileName FROM chat_messages WHERE sessionId = :sessionId AND id >= :fromMessageId AND imageFileName IS NOT NULL")
+    suspend fun getImages(sessionId: Long, fromMessageId: Long = 0): List<String>
+
     @Insert
     suspend fun insert(message: ChatMessageEntity): Long
 

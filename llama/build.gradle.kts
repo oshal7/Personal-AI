@@ -28,6 +28,11 @@ android {
                 arguments += "-DLLAMA_BUILD_SERVER=OFF"
                 arguments += "-DLLAMA_OPENSSL=OFF"
                 arguments += "-DGGML_NATIVE=OFF"
+                // Builds the CPU code once per generation of ARM processors and picks the best one the
+                // phone supports at startup. A single build would have to do without the dot-product
+                // and matrix instructions that make quantized models several times faster.
+                arguments += "-DGGML_BACKEND_DL=ON"
+                arguments += "-DGGML_CPU_ALL_VARIANTS=ON"
                 arguments += "-DGGML_LLAMAFILE=OFF"
             }
         }

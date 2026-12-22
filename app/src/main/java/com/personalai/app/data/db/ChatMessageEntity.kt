@@ -12,4 +12,6 @@ data class ChatMessageEntity(
     val role: MessageRole,
     val content: String,
     val timestampMillis: Long,
+    /** File name inside the images folder, for a message sent with a photo. */
+    val imageFileName: String? = null,
 )

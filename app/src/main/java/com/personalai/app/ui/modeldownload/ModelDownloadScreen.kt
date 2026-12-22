@@ -71,7 +71,7 @@ fun ModelDownloadScreen(viewModel: ModelDownloadViewModel, onModelReady: () -> U
 
         when (state) {
             is DownloadUiState.Idle -> {
-                val sizeGb = viewModel.model.approxSizeBytes / 1_000_000_000.0
+                val sizeGb = viewModel.model.downloads.sumOf { it.approxSizeBytes } / 1_000_000_000.0
                 Button(onClick = viewModel::startDownload, modifier = Modifier.fillMaxWidth(0.7f)) {
                     Text(stringResource(R.string.model_download_button, "%.1f GB".format(sizeGb)))
                 }

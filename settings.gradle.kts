@@ -17,3 +17,4 @@ dependencyResolutionManagement {
 rootProject.name = "PersonalAI"
 include(":app")
 include(":llama")
+include(":whisper")

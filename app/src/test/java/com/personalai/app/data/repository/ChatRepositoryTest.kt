@@ -30,6 +30,8 @@ private class FakeChatMessageDao : ChatMessageDao {
         return id
     }
 
+    override suspend fun getImages(sessionId: Long, fromMessageId: Long): List<String> = emptyList()
+
     override suspend fun deleteForSession(sessionId: Long) {
         state.value = state.value.filterNot { it.sessionId == sessionId }
     }

@@ -11,4 +11,6 @@ data class TaskEntity(
     val isDone: Boolean = false,
     val createdAtMillis: Long,
     val reminderAtMillis: Long? = null,
+    /** The recording this task came from, or null when it was typed or suggested in a chat. */
+    val sourceRecordingId: Long? = null,
 )

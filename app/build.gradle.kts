@@ -13,8 +13,8 @@ android {
         applicationId = "com.personalai.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
-        versionName = "0.10.0"
+        versionCode = 12
+        versionName = "0.12.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -58,7 +58,17 @@ android {
         compose = true
     }
 
+    testOptions {
+        // android.util.Log does nothing in unit tests instead of throwing.
+        unitTests.isReturnDefaultValues = true
+        // Lets Robolectric open the app's real screens.
+        unitTests.isIncludeAndroidResources = true
+    }
+
     packaging {
+        // llama.cpp picks the CPU build for this phone's processor by looking through the library
+        // folder, which stays empty unless Android unpacks the libraries.
+        jniLibs.useLegacyPackaging = true
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
@@ -67,6 +77,7 @@ android {
 
 dependencies {
     implementation(project(":llama"))
+    implementation(project(":whisper"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
@@ -95,6 +106,10 @@ dependencies {
     testImplementation(libs.mockk)
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.junit)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
 }

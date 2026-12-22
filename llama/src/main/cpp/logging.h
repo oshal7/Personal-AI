@@ -1,6 +1,15 @@
 #pragma once
-#include <android/log.h>
 #include "ggml.h"
+
+#ifdef __ANDROID__
+#include <android/log.h>
+#else
+// Lets the bridge be built and tried out on a computer.
+#include <cstdio>
+enum { ANDROID_LOG_DEFAULT, ANDROID_LOG_DEBUG, ANDROID_LOG_INFO, ANDROID_LOG_WARN, ANDROID_LOG_ERROR };
+#define __android_log_print(prio, tag, ...) ((prio) >= ANDROID_LOG_WARN ? (fprintf(stderr, __VA_ARGS__), fputc('\n', stderr)) : 0)
+#define __android_log_write(prio, tag, text) ((prio) >= ANDROID_LOG_ERROR ? fputs(text, stderr) : 0)
+#endif
 
 #ifndef LOG_TAG
 #define LOG_TAG "personalai_llama"

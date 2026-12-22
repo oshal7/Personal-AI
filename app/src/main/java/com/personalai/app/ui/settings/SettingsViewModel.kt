@@ -1,15 +1,18 @@
 package com.personalai.app.ui.settings
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.personalai.app.data.prefs.UserPreferences
 import com.personalai.app.data.repository.DownloadProgress
 import com.personalai.app.data.repository.ModelRepository
+import com.personalai.app.domain.model.Language
 import com.personalai.app.domain.model.ModelInfo
+import com.personalai.app.domain.model.ModelKind
 import com.personalai.app.domain.model.ModelRegistry
-import com.personalai.app.domain.model.SYSTEM_PROMPT
-import com.personalai.llama.LlamaSession
+import com.personalai.app.journal.LlmCoordinator
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -23,20 +26,22 @@ data class ModelUiItem(
     val model: ModelInfo,
     val isActive: Boolean,
     val isDownloaded: Boolean,
+    val isQueued: Boolean,
     val downloadPercent: Int?,
     val downloadError: String?,
+    /** Set when the model is there but the part that lets it see photos isn't. */
+    val canAddPhotos: Boolean,
 )
 
 /**
- * Drives the model list in Settings. The active model lives in [UserPreferences] and the actual
- * download in [ModelRepository]/`ModelDownloadService`; this just combines both into a list the
- * UI can render, plus the "switch active model" action which re-points the already-loaded
- * [LlamaSession] at a different GGUF file without restarting the app.
+ * Drives the model lists in Settings. The active models live in [UserPreferences] and the actual
+ * download in [ModelRepository]/`ModelDownloadService`; this just combines both into lists the
+ * UI can render, plus the "use this model" action.
  */
 class SettingsViewModel(
     private val modelRepository: ModelRepository,
     private val userPreferences: UserPreferences,
-    private val llamaSession: LlamaSession,
+    private val llmCoordinator: LlmCoordinator,
     private val startDownload: (ModelInfo) -> Unit,
 ) : ViewModel() {
 
@@ -45,52 +50,94 @@ class SettingsViewModel(
     private val _isSwitching = MutableStateFlow(false)
     val isSwitching: StateFlow<Boolean> = _isSwitching.asStateFlow()
 
-    val models: StateFlow<List<ModelUiItem>> = combine(
-        userPreferences.activeModel,
+    private val downloads: Flow<Any?> = combine(
         modelRepository.currentDownload,
         modelRepository.downloadState,
+        modelRepository.queuedDownloads,
+        modelRepository.downloadErrors,
         refreshTrigger,
-    ) { active, currentDownload, progress, _ ->
-        ModelRegistry.all.map { model ->
-            val isThisDownloading = currentDownload?.id == model.id
-            val inProgress = (progress as? DownloadProgress.InProgress)?.takeIf { isThisDownloading }
-            val failed = (progress as? DownloadProgress.Failed)?.takeIf { isThisDownloading }
-            ModelUiItem(
-                model = model,
-                isActive = model.id == active.id,
-                isDownloaded = modelRepository.isDownloaded(model),
-                downloadPercent = inProgress?.let {
-                    if (it.totalBytes > 0) (it.bytesRead * 100 / it.totalBytes).toInt().coerceIn(0, 100) else 0
-                },
-                downloadError = failed?.message,
-            )
-        }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    ) { values -> values.toList() }
+
+    val models: StateFlow<List<ModelUiItem>> =
+        combine(userPreferences.activeModel, userPreferences.speechModel, downloads) { chat, speech, _ ->
+            ModelRegistry.all.map { model -> uiItem(model, activeIds = setOf(chat.id, speech.id)) }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val languages: StateFlow<List<Language>> = userPreferences.languages
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val spokenReplies: StateFlow<Boolean> = userPreferences.spokenReplies
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+    val learnAboutMe: StateFlow<Boolean> = userPreferences.learnAboutMe
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
+    private fun uiItem(model: ModelInfo, activeIds: Set<String>): ModelUiItem {
+        val progress = (modelRepository.downloadState.value as? DownloadProgress.InProgress)
+            ?.takeIf { model.downloads.any { it.id == modelRepository.currentDownload.value?.id } }
+        val isDownloaded = modelRepository.isDownloaded(model)
+        return ModelUiItem(
+            model = model,
+            isActive = isDownloaded && model.id in activeIds,
+            isDownloaded = isDownloaded,
+            isQueued = modelRepository.queuedDownloads.value.any { queued -> model.downloads.any { it.id == queued.id } },
+            downloadPercent = progress?.let {
+                if (it.totalBytes > 0) (it.bytesRead * 100 / it.totalBytes).toInt().coerceIn(0, 100) else 0
+            },
+            downloadError = model.downloads.firstNotNullOfOrNull { modelRepository.downloadErrors.value[it.id] },
+            canAddPhotos = isDownloaded && model.vision?.let(modelRepository::isDownloaded) == false,
+        )
+    }
 
     fun download(model: ModelInfo) {
-        startDownload(model)
+        viewModelScope.launch {
+            // Whichever speech model is chosen first should simply work once it has downloaded.
+            if (model.kind == ModelKind.SPEECH && !modelRepository.isDownloaded(userPreferences.speechModel.first())) {
+                userPreferences.setSpeechModel(model)
+            }
+            if (model.kind == ModelKind.CHAT && !modelRepository.isDownloaded(userPreferences.activeModel.first())) {
+                userPreferences.setActiveModel(model)
+            }
+            startDownload(model)
+        }
     }
 
     fun delete(model: ModelInfo) {
         viewModelScope.launch {
-            if (userPreferences.activeModel.first().id == model.id) return@launch
+            val active = if (model.kind == ModelKind.SPEECH) userPreferences.speechModel else userPreferences.activeModel
+            if (active.first().id == model.id) return@launch
             modelRepository.delete(model)
             refreshTrigger.value++
         }
     }
 
-    /** Unloads the current model and loads [model] in its place, then persists it as the new default. */
+    fun addLanguage(language: Language) = changeLanguages { it + language }
+
+    fun removeLanguage(language: Language) = changeLanguages { it - language }
+
+    private fun changeLanguages(change: (List<Language>) -> List<Language>) {
+        viewModelScope.launch {
+            val changed = change(userPreferences.languages.first()).distinct()
+            if (changed.isNotEmpty()) userPreferences.setLanguages(changed)
+        }
+    }
+
+    fun setSpokenReplies(enabled: Boolean) {
+        viewModelScope.launch { userPreferences.setSpokenReplies(enabled) }
+    }
+
+    fun setLearnAboutMe(enabled: Boolean) {
+        viewModelScope.launch { userPreferences.setLearnAboutMe(enabled) }
+    }
+
+    /** Makes [model] the one in use. A chat model is loaded right away in place of the current one. */
     fun setActive(model: ModelInfo) {
         if (!modelRepository.isDownloaded(model) || _isSwitching.value) return
         viewModelScope.launch(Dispatchers.IO) {
             _isSwitching.value = true
             try {
-                llamaSession.cleanUp()
-                llamaSession.loadModel(modelRepository.localFile(model).absolutePath)
-                llamaSession.setSystemPrompt(SYSTEM_PROMPT)
-                userPreferences.setActiveModel(model)
+                if (model.kind == ModelKind.SPEECH) userPreferences.setSpeechModel(model) else llmCoordinator.switchTo(model)
             } catch (e: Exception) {
-                // llamaSession.state already reflects the failure (State.Error); nothing more to do here.
+                // The chat session's state already reflects the failure for the UI.
+                Log.e("SettingsViewModel", "Couldn't switch to ${model.id}", e)
             } finally {
                 _isSwitching.value = false
             }

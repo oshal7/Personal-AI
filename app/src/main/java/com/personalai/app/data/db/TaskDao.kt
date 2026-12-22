@@ -10,6 +10,16 @@ interface TaskDao {
     @Query("SELECT * FROM tasks ORDER BY isDone ASC, createdAtMillis DESC")
     fun observeAll(): Flow<List<TaskEntity>>
 
+    @Query("SELECT * FROM tasks WHERE sourceRecordingId = :recordingId ORDER BY id ASC")
+    fun observeForRecording(recordingId: Long): Flow<List<TaskEntity>>
+
+    @Query("SELECT * FROM tasks WHERE sourceRecordingId = :recordingId")
+    suspend fun getForRecording(recordingId: Long): List<TaskEntity>
+
+    /** Keeps the tasks but forgets where they came from, for when the recording itself is deleted. */
+    @Query("UPDATE tasks SET sourceRecordingId = NULL WHERE sourceRecordingId = :recordingId")
+    suspend fun detachFromRecording(recordingId: Long)
+
     @Insert
     suspend fun insert(task: TaskEntity): Long
 

@@ -238,6 +238,54 @@ class ModelRepositoryTest {
     }
 
     @Test
+    fun `a second model waits for the first and both finish`() = runTest {
+        val bytes = Random.nextBytes(32 * 1024)
+        val first = modelFor(bytes)
+        val second = first.copy(id = "second", fileName = "second.gguf")
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(bytes)))
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(bytes)))
+
+        val job = repository.ensureBackgroundDownload(first, this)
+        repository.ensureBackgroundDownload(second, this)
+        assertEquals(listOf("second"), repository.queuedDownloads.value.map { it.id })
+        job.join()
+
+        assertTrue(repository.isDownloaded(first))
+        assertTrue(repository.isDownloaded(second))
+        assertEquals(null, repository.currentDownload.value)
+    }
+
+    @Test
+    fun `starting another download clears the previous final state right away`() = runTest {
+        val bytes = Random.nextBytes(8 * 1024)
+        val first = modelFor(bytes)
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(bytes)))
+        repository.ensureBackgroundDownload(first, this).join()
+        assertTrue(repository.downloadState.value is DownloadProgress.Complete)
+
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(bytes)))
+        val job = repository.ensureBackgroundDownload(first.copy(id = "second", fileName = "second.gguf"), this)
+
+        assertTrue(repository.downloadState.value is DownloadProgress.InProgress)
+        job.join()
+    }
+
+    @Test
+    fun `a failed download keeps its error until it is retried`() = runTest {
+        val bytes = Random.nextBytes(8 * 1024)
+        val model = modelFor(bytes)
+        server.enqueue(MockResponse().setResponseCode(500))
+        repository.ensureBackgroundDownload(model, this).join()
+        assertTrue(model.id in repository.downloadErrors.value)
+
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(bytes)))
+        repository.ensureBackgroundDownload(model, this).join()
+
+        assertTrue(repository.downloadErrors.value.isEmpty())
+        assertTrue(repository.isDownloaded(model))
+    }
+
+    @Test
     fun `stress - large multi-megabyte payload downloads intact across many chunks`() = runTest {
         val bytes = Random.nextBytes(8 * 1024 * 1024)
         val model = modelFor(bytes, sha256 = sha256(bytes))

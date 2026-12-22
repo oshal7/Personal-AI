@@ -1,75 +1,75 @@
 # Personal AI
 
-An offline, on-device personal assistant for Android. Runs a local LLM
-(via [llama.cpp](https://github.com/ggml-org/llama.cpp)) entirely on-device after a
-one-time model download — no internet required for chat, notes, calculations, or
-voice interaction.
+An offline, on-device personal assistant for Android that you mostly talk to. Speak for as long as
+you like and it turns that into clean text, a summary, notes, to-dos and reminders. Ask it questions
+by voice, text or photo. Everything runs on the phone; the internet is only needed to download the
+models.
 
-## Status
+The thinking behind the current design is in [docs/audio-first-plan.md](docs/audio-first-plan.md).
 
-This is **Phase 1** of a phased build-out: the core chat MVP.
+## What it does
 
-Implemented so far:
-- Gradle multi-module scaffold (`app` + `llama`)
-- `llama` module: JNI bridge to llama.cpp (vendored as a git submodule), built via CMake/NDK
-- Model download flow with progress reporting (`ModelRepository`, `ModelDownloadScreen`)
-- Streaming chat UI backed by the local model (`ChatScreen`, `ChatViewModel`)
-- Room-persisted chat history (`AppDatabase`, `ChatMessageEntity`/`ChatMessageDao`)
+- **Record** from the button in the middle of every tab. It keeps going, also with the screen off,
+  until you press stop. The audio is saved as you speak, so a crash costs at most the last moments.
+- **Quick Talk** starts recording from outside the app: a side button, the assistant gesture, a
+  Quick Settings tile, a widget, a launcher shortcut or a headset button. See Settings, Quick access.
+- **Refined text**: each recording is rewritten without filler words, repetitions and false starts.
+  The original transcript is one tap away.
+- **Notes, to-dos and reminders** are picked out of each recording and saved, with a link back to it.
+  Reminders use real Android alarms.
+- **Ask** by voice, text or photo. Spoken questions get spoken answers. "Remind me to…", "note
+  that…" and "remember that…" create the item right there. Photos and text can be shared to it from
+  other apps.
+- **Memory**: lasting facts about you are learned from recordings and used in answers and ideas. See,
+  correct or switch this off in Settings.
+- **Languages**: English and Hindi to start with. Add or remove Thai and two dozen others in
+  Settings, with no extra download.
+- **Sending to other apps**: a recording can be shared to any app, with a shortcut for Wander.
 
-Not yet implemented (planned for later phases): notes/reminders, a deterministic
-calculator/unit-conversion/date-math tool layer, voice input/output, and a
-settings/model-management screen.
+## Models
 
-## Requirements
+Downloaded from Hugging Face in Settings, checked against a SHA-256, and kept in app-private storage.
 
-- Android Studio (latest stable) with:
-  - Android SDK, compileSdk/targetSdk per `gradle/libs.versions.toml`
-  - NDK **29.0.13113456**
-  - CMake **3.31.6**
-- A physical **arm64-v8a** Android device with 6-8GB+ RAM for running the model.
-  Emulators are not a reliable substitute for performance/memory testing here.
+| Purpose | Recommended | Alternatives |
+| --- | --- | --- |
+| Speech | Whisper Large v3 Turbo (574 MB) | Whisper Small (190 MB): faster, many more mistakes outside English |
+| Everything else | Gemma 4 E2B (3.4 GB with photo support) | Gemma 4 E4B (5.2 GB): writes a little better, half as fast, needs 12 GB of memory |
 
-## Setup
+## Building
 
-1. Clone the repo and initialize the llama.cpp submodule:
-   ```sh
-   git submodule update --init --recursive
-   ```
-2. Open the project root in Android Studio and let it sync (this requires
-   network access to `dl.google.com`/`maven.google.com`/`repo1.maven.org`).
-3. Build and run on a connected arm64-v8a device.
-4. On first launch, the app prompts to download the default model
-   (Llama 3.2 3B Instruct, Q4_K_M GGUF, ~2GB) from Hugging Face into
-   app-private storage. This requires internet access *once*; after that,
-   the app works fully offline.
+Needs JDK 17, Android SDK 36, NDK **29.0.13113456** and CMake **3.31.6**.
 
-## Known gaps to address before relying on this build
-
-- **`ModelInfo.sha256` is empty** (`app/src/main/java/com/personalai/app/domain/model/ModelInfo.kt`).
-  This sandbox could not reach `huggingface.co` to compute/verify the real
-  checksum of the default model file. Checksum verification is skipped
-  gracefully when this field is blank, but it should be filled in with the
-  correct SHA-256 before shipping, so a corrupted/truncated download is caught.
-- **This scaffold has not been compiled.** The sandbox used to write this code
-  has no Android SDK/NDK installed and blocks `dl.google.com`/`maven.google.com`/
-  `huggingface.co`, so a real Gradle sync was not possible here. The JNI
-  bridge's native/Kotlin symbol names were manually cross-checked for
-  consistency, but a full build + run on a real device is required to confirm
-  everything compiles and works end-to-end.
-
-## Architecture
-
-See module layout:
-
-```
-app/        Kotlin/Compose UI, Room DB, repositories, ViewModels. No native code.
-llama/      Android library module wrapping llama.cpp via JNI. The only module
-            with externalNativeBuild/CMake. Vendors llama.cpp as a git submodule
-            pinned to a tagged release.
+```sh
+git submodule update --init --recursive
+./gradlew :app:testDebugUnitTest
+./gradlew :app:assembleDebug
 ```
 
-Key files:
-- `llama/src/main/cpp/llama_jni.cpp` — JNI bridge to llama.cpp
-- `llama/src/main/java/com/personalai/llama/LlamaSession.kt` — Kotlin-facing session API
-- `app/src/main/java/com/personalai/app/data/repository/ModelRepository.kt` — model download/checksum
-- `app/src/main/java/com/personalai/app/ui/chat/ChatViewModel.kt` — chat orchestration
+The app needs an **arm64-v8a** phone. Speech recognition also needs a processor with the
+dot-product and half-float instructions (most phones since about 2018); without them the app still
+records and plays back.
+
+CI builds an APK on each push to the branches listed in `.github/workflows/build-apk.yml`.
+
+## Structure
+
+```
+app/        Compose UI, Room database, repositories, services. No native code.
+llama/      llama.cpp behind JNI, for text generation.
+whisper/    whisper.cpp behind JNI, for speech recognition. Links its own ggml statically so it
+            can't clash with the one llama.cpp ships.
+```
+
+How a recording is processed, all under `app/src/main/java/com/personalai/app`:
+
+1. `service/RecordingService` writes microphone audio to a WAV file.
+2. `service/ProcessingService` runs `journal/JournalProcessor` in the background. Each step is
+   saved, so interrupted work continues where it stopped.
+3. `audio/SpeechChunker` cuts the audio at pauses and `journal/SpeechToText` transcribes each piece.
+4. `journal/InsightExtractor` asks the chat model for labelled lines. The model only copies time
+   phrases ("कल सुबह 10 बजे"); `journal/WhenParser` turns them into dates.
+5. `journal/TranscriptRefiner` rewrites the transcript, part by part.
+6. `assistant/SuggestionMaker` thinks up new ideas for the home screen.
+
+Chats are handled by `ui/chat/ChatViewModel`. `assistant/AssistantContext` adds what's known about the
+user and any related notes, and `assistant/AssistantSaver` handles requests to save something.

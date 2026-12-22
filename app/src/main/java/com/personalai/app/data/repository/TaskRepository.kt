@@ -8,6 +8,8 @@ class TaskRepository(private val dao: TaskDao) {
 
     fun observeTasks(): Flow<List<TaskEntity>> = dao.observeAll()
 
+    fun observeForRecording(recordingId: Long): Flow<List<TaskEntity>> = dao.observeForRecording(recordingId)
+
     suspend fun addTask(title: String, sourceSessionId: Long, reminderAtMillis: Long? = null): Long =
         dao.insert(
             TaskEntity(

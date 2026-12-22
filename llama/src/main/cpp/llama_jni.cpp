@@ -1,4 +1,3 @@
-#include <android/log.h>
 #include <jni.h>
 #include <string>
 #include <sstream>
@@ -9,6 +8,8 @@
 #include "chat.h"
 #include "common.h"
 #include "llama.h"
+#include "mtmd.h"
+#include "mtmd-helper.h"
 
 // JNI bridge between com.personalai.llama.internal.LlamaEngineImpl (Kotlin) and llama.cpp.
 // Adapted from llama.cpp's own examples/llama.android reference implementation
@@ -19,21 +20,27 @@ constexpr int   N_THREADS_MIN        = 2;
 constexpr int   N_THREADS_MAX        = 4;
 constexpr int   N_THREADS_HEADROOM   = 2;
 
-constexpr int   DEFAULT_CONTEXT_SIZE = 4096;
+constexpr int   DEFAULT_CONTEXT_SIZE = 8192;
 constexpr int   OVERFLOW_HEADROOM    = 4;
 constexpr int   BATCH_SIZE           = 512;
-constexpr float DEFAULT_SAMPLER_TEMP = 0.7f;
 
 static llama_model               *g_model;
 static llama_context             *g_context;
 static llama_batch                g_batch;
 static common_chat_templates_ptr  g_chat_templates;
 static common_sampler            *g_sampler;
+static mtmd_context              *g_vision;
+static int                        g_n_threads;
 
 extern "C"
 JNIEXPORT void JNICALL
-Java_com_personalai_llama_internal_LlamaEngineImpl_init(JNIEnv * /*env*/, jobject /*unused*/) {
+Java_com_personalai_llama_internal_LlamaEngineImpl_init(JNIEnv *env, jobject /*unused*/, jstring jnative_lib_dir) {
     llama_log_set(personalai_android_log_callback, nullptr);
+    mtmd_helper_log_set(personalai_android_log_callback, nullptr);
+    // Picks the build of the CPU code that suits this phone's processor.
+    const auto *native_lib_dir = env->GetStringUTFChars(jnative_lib_dir, nullptr);
+    ggml_backend_load_all_from_path(native_lib_dir);
+    env->ReleaseStringUTFChars(jnative_lib_dir, native_lib_dir);
     llama_backend_init();
     LOGi("llama backend initialized");
 }
@@ -63,16 +70,16 @@ Java_com_personalai_llama_internal_LlamaEngineImpl_prepare(JNIEnv * /*env*/, job
         return 1;
     }
 
-    const int n_threads = std::max(N_THREADS_MIN, std::min(N_THREADS_MAX,
+    g_n_threads = std::max(N_THREADS_MIN, std::min(N_THREADS_MAX,
                                     (int) sysconf(_SC_NPROCESSORS_ONLN) - N_THREADS_HEADROOM));
-    LOGi("%s: using %d threads", __func__, n_threads);
+    LOGi("%s: using %d threads", __func__, g_n_threads);
 
     llama_context_params ctx_params = llama_context_default_params();
     ctx_params.n_ctx = DEFAULT_CONTEXT_SIZE;
     ctx_params.n_batch = BATCH_SIZE;
     ctx_params.n_ubatch = BATCH_SIZE;
-    ctx_params.n_threads = n_threads;
-    ctx_params.n_threads_batch = n_threads;
+    ctx_params.n_threads = g_n_threads;
+    ctx_params.n_threads_batch = g_n_threads;
 
     g_context = llama_init_from_model(g_model, ctx_params);
     if (!g_context) {
@@ -83,11 +90,23 @@ Java_com_personalai_llama_internal_LlamaEngineImpl_prepare(JNIEnv * /*env*/, job
     g_batch = llama_batch_init(BATCH_SIZE, 0, 1);
     g_chat_templates = common_chat_templates_init(g_model, "");
 
-    common_params_sampling sparams;
-    sparams.temp = DEFAULT_SAMPLER_TEMP;
-    g_sampler = common_sampler_init(g_model, sparams);
-
     return 0;
+}
+
+/** Loads the part of the model that understands images. Done on the first image, as it takes extra memory. */
+extern "C"
+JNIEXPORT jint JNICALL
+Java_com_personalai_llama_internal_LlamaEngineImpl_loadProjector(JNIEnv *env, jobject /*unused*/, jstring jpath) {
+    if (g_vision) return 0;
+    mtmd_context_params params = mtmd_context_params_default();
+    params.use_gpu = false;
+    params.n_threads = g_n_threads;
+    params.print_timings = false;
+    params.warmup = false;
+    const auto *path = env->GetStringUTFChars(jpath, nullptr);
+    g_vision = mtmd_init_from_file(path, g_model, params);
+    env->ReleaseStringUTFChars(jpath, path);
+    return g_vision && mtmd_support_vision(g_vision) ? 0 : 1;
 }
 
 /**
@@ -116,47 +135,95 @@ static void reset_chat_state(bool clear_kv_cache) {
     }
 }
 
-static void shift_context() {
-    const int n_discard = (g_current_position - g_system_prompt_position) / 2;
+/** Makes room for [n_needed] more tokens by forgetting the oldest part of the conversation. False if that's impossible. */
+static bool ensure_space(int n_needed) {
+    const int limit = DEFAULT_CONTEXT_SIZE - OVERFLOW_HEADROOM;
+    if (g_current_position + n_needed <= limit) return true;
+    auto *memory = llama_get_memory(g_context);
+    const int n_discardable = g_current_position - g_system_prompt_position;
+    const int n_discard = std::max(g_current_position + n_needed - limit, n_discardable / 2);
+    if (n_discard > n_discardable || !llama_memory_can_shift(memory)) return false;
     LOGi("%s: discarding %d tokens", __func__, n_discard);
-    llama_memory_seq_rm(llama_get_memory(g_context), 0, g_system_prompt_position, g_system_prompt_position + n_discard);
-    llama_memory_seq_add(llama_get_memory(g_context), 0, g_system_prompt_position + n_discard, g_current_position, -n_discard);
+    llama_memory_seq_rm(memory, 0, g_system_prompt_position, g_system_prompt_position + n_discard);
+    llama_memory_seq_add(memory, 0, g_system_prompt_position + n_discard, g_current_position, -n_discard);
     g_current_position -= n_discard;
+    return true;
 }
 
+/** The whole of [messages] written the way the model expects. Models that can "think" first are told not to: it takes a phone minutes. */
+static std::string format_chat(const std::vector<common_chat_msg> &messages, bool add_generation_prompt) {
+    common_chat_templates_inputs inputs;
+    inputs.use_jinja = true;
+    inputs.enable_thinking = false;
+    inputs.add_generation_prompt = add_generation_prompt;
+    inputs.messages = messages;
+    return common_chat_templates_apply(g_chat_templates.get(), inputs).prompt;
+}
+
+/** Adds a message to the conversation and returns only the text it adds to the prompt. */
 static std::string chat_add_and_format(const std::string &role, const std::string &content) {
-    common_chat_msg new_msg;
-    new_msg.role = role;
-    new_msg.content = content;
-    auto formatted = common_chat_format_single(
-            g_chat_templates.get(), g_chat_msgs, new_msg, role == ROLE_USER, /* use_jinja */ false);
-    g_chat_msgs.push_back(new_msg);
-    return formatted;
+    std::string before = g_chat_msgs.empty() ? "" : format_chat(g_chat_msgs, false);
+    common_chat_msg message;
+    message.role = role;
+    message.content = content;
+    g_chat_msgs.push_back(message);
+    const std::string after = format_chat(g_chat_msgs, role == ROLE_USER);
+    // The line break that follows an end marker isn't generated by the model, so it belongs to the next message.
+    if (!before.empty() && before.back() == '\n') before.pop_back();
+    size_t common = 0;
+    while (common < before.size() && common < after.size() && before[common] == after[common]) common++;
+    return after.substr(common);
 }
 
-static int decode_tokens_in_batches(const llama_tokens &tokens, llama_pos start_pos, bool compute_last_logit) {
-    for (int i = 0; i < (int) tokens.size(); i += BATCH_SIZE) {
-        const int cur_batch_size = std::min((int) tokens.size() - i, BATCH_SIZE);
+/** Feeds [tokens] to the model and moves the position along. */
+static int decode_tokens(const llama_tokens &tokens, bool compute_last_logit) {
+    const int n_tokens = (int) tokens.size();
+    for (int i = 0; i < n_tokens; i += BATCH_SIZE) {
+        const int n_batch = std::min(n_tokens - i, BATCH_SIZE);
         common_batch_clear(g_batch);
-
-        if (start_pos + i + cur_batch_size >= DEFAULT_CONTEXT_SIZE - OVERFLOW_HEADROOM) {
-            LOGw("%s: context nearly full, shifting", __func__);
-            shift_context();
+        for (int j = 0; j < n_batch; j++) {
+            common_batch_add(g_batch, tokens[i + j], g_current_position + j, {0}, compute_last_logit && i + j == n_tokens - 1);
         }
-
-        for (int j = 0; j < cur_batch_size; j++) {
-            const llama_token token_id = tokens[i + j];
-            const llama_pos position = start_pos + i + j;
-            const bool want_logit = compute_last_logit && (i + j == (int) tokens.size() - 1);
-            common_batch_add(g_batch, token_id, position, {0}, want_logit);
-        }
-
         if (llama_decode(g_context, g_batch) != 0) {
             LOGe("%s: llama_decode() failed", __func__);
             return 1;
         }
+        g_current_position += n_batch;
     }
     return 0;
+}
+
+/** Feeds a prompt that contains an image, given as a path to a JPEG or PNG file. */
+static int decode_with_image(const std::string &prompt, const std::string &image_path) {
+    mtmd::bitmap bitmap(mtmd_helper_bitmap_init_from_file(g_vision, image_path.c_str(), false).bitmap);
+    if (!bitmap.ptr) {
+        LOGe("%s: couldn't read the image", __func__);
+        return 1;
+    }
+    const mtmd_input_text text = {prompt.c_str(), /* add_special */ false, /* parse_special */ true};
+    mtmd::input_chunks chunks(mtmd_input_chunks_init());
+    const mtmd_bitmap *bitmaps[] = {bitmap.ptr.get()};
+    if (mtmd_tokenize(g_vision, chunks.ptr.get(), &text, bitmaps, 1) != 0) {
+        LOGe("%s: couldn't prepare the image", __func__);
+        return 2;
+    }
+    if (!ensure_space((int) mtmd_helper_get_n_pos(chunks.ptr.get()))) return 3;
+    llama_pos new_position = g_current_position;
+    if (mtmd_helper_eval_chunks(g_vision, g_context, chunks.ptr.get(), g_current_position, 0, BATCH_SIZE, true, &new_position) != 0) {
+        LOGe("%s: couldn't process the image", __func__);
+        return 4;
+    }
+    g_current_position = new_position;
+    return 0;
+}
+
+/** A reply that was stopped or reached its length limit has no end marker yet; without one the model would think it's still talking. */
+static void close_unfinished_reply() {
+    if (g_chat_msgs.empty() || g_chat_msgs.back().role != ROLE_USER) return;
+    chat_add_and_format(ROLE_ASSISTANT, g_assistant_stream.str());
+    llama_token end = llama_vocab_eot(llama_model_get_vocab(g_model));
+    if (end == LLAMA_TOKEN_NULL) end = llama_vocab_eos(llama_model_get_vocab(g_model));
+    if (end != LLAMA_TOKEN_NULL && ensure_space(1)) decode_tokens({end}, false);
 }
 
 extern "C"
@@ -181,44 +248,53 @@ Java_com_personalai_llama_internal_LlamaEngineImpl_processSystemPrompt(
         return 1;
     }
 
-    if (decode_tokens_in_batches(tokens, g_current_position, false)) {
+    if (decode_tokens(tokens, false)) {
         return 2;
     }
 
-    g_system_prompt_position = g_current_position = (int) tokens.size();
+    g_system_prompt_position = g_current_position;
     return 0;
 }
 
+/** [jimage_path] is null for a text message; otherwise loadVision() must have succeeded first. */
 extern "C"
 JNIEXPORT jint JNICALL
 Java_com_personalai_llama_internal_LlamaEngineImpl_processUserPrompt(
-        JNIEnv *env, jobject /*unused*/, jstring juser_prompt, jint n_predict) {
+        JNIEnv *env, jobject /*unused*/, jstring juser_prompt, jstring jimage_path, jint n_predict, jfloat temperature) {
+    close_unfinished_reply();
     g_stop_generation_position = 0;
     g_cached_token_chars.clear();
     g_assistant_stream.str("");
 
+    common_params_sampling sparams;
+    sparams.temp = temperature;
+    if (g_sampler) common_sampler_free(g_sampler);
+    g_sampler = common_sampler_init(g_model, sparams);
+
     const auto *user_prompt = env->GetStringUTFChars(juser_prompt, nullptr);
     std::string formatted(user_prompt);
     env->ReleaseStringUTFChars(juser_prompt, user_prompt);
+    if (jimage_path) formatted = std::string(mtmd_default_marker()) + "\n" + formatted;
 
     const bool has_template = common_chat_templates_was_explicit(g_chat_templates.get());
     if (has_template) {
         formatted = chat_add_and_format(ROLE_USER, formatted);
     }
 
-    auto tokens = common_tokenize(g_context, formatted, has_template, has_template);
-    const int prompt_size = (int) tokens.size();
-    const int max_size = DEFAULT_CONTEXT_SIZE - OVERFLOW_HEADROOM;
-    if (prompt_size > max_size) {
-        tokens.resize(max_size);
-        LOGw("%s: user prompt truncated to fit context", __func__);
+    int result;
+    if (jimage_path) {
+        const auto *image_path = env->GetStringUTFChars(jimage_path, nullptr);
+        result = g_vision ? decode_with_image(formatted, image_path) : 5;
+        env->ReleaseStringUTFChars(jimage_path, image_path);
+    } else {
+        auto tokens = common_tokenize(g_context, formatted, false, has_template);
+        result = ensure_space((int) tokens.size()) ? decode_tokens(tokens, true) : 3;
+    }
+    if (result != 0) {
+        if (has_template) g_chat_msgs.pop_back();
+        return result;
     }
 
-    if (decode_tokens_in_batches(tokens, g_current_position, true)) {
-        return 2;
-    }
-
-    g_current_position += prompt_size;
     g_stop_generation_position = g_current_position + n_predict;
     return 0;
 }
@@ -244,12 +320,12 @@ static bool is_valid_utf8(const char *s) {
 extern "C"
 JNIEXPORT jstring JNICALL
 Java_com_personalai_llama_internal_LlamaEngineImpl_generateNextToken(JNIEnv *env, jobject /*unused*/) {
-    if (g_current_position >= DEFAULT_CONTEXT_SIZE - OVERFLOW_HEADROOM) {
-        shift_context();
-    }
     if (g_current_position >= g_stop_generation_position) {
         return nullptr;
     }
+    const int n_left = g_stop_generation_position - g_current_position;
+    if (!ensure_space(1)) return nullptr;
+    g_stop_generation_position = g_current_position + n_left;
 
     const auto new_token_id = common_sampler_sample(g_sampler, g_context, -1);
     common_sampler_accept(g_sampler, new_token_id, true);
@@ -286,6 +362,9 @@ Java_com_personalai_llama_internal_LlamaEngineImpl_unload(JNIEnv * /*unused*/, j
     if (g_sampler) common_sampler_free(g_sampler);
     g_chat_templates.reset();
     if (g_batch.token) llama_batch_free(g_batch);
+    g_batch = {};
+    if (g_vision) mtmd_free(g_vision);
+    g_vision = nullptr;
     if (g_context) llama_free(g_context);
     if (g_model) llama_model_free(g_model);
     g_sampler = nullptr;
