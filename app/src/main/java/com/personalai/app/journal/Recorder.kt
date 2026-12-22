@@ -30,6 +30,11 @@ class Recorder {
         _error.value = null
     }
 
+    /** Shows [message] wherever recording was asked for, e.g. when microphone access is missing. */
+    fun failed(message: String) {
+        _error.value = message
+    }
+
     internal fun started(recordingId: Long) {
         stopRequested = false
         _error.value = null

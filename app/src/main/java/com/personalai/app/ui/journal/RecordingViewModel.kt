@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.personalai.app.data.db.NoteEntity
 import com.personalai.app.data.db.RecordingEntity
+import com.personalai.app.data.db.RecordingStatus
 import com.personalai.app.data.db.TaskEntity
 import com.personalai.app.data.prefs.UserPreferences
 import com.personalai.app.data.repository.ModelRepository
@@ -158,5 +159,6 @@ fun shareText(recording: RecordingEntity, notes: List<NoteEntity>, tasks: List<T
         appendLine()
         tasks.forEach { appendLine("${if (it.isDone) "☑" else "☐"} ${it.title}") }
     }
-    if (recording.transcript.isNotBlank()) appendLine().appendLine(recording.transcript)
+    val text = if (recording.status == RecordingStatus.REFINING) recording.transcript else recording.bestTranscript
+    if (text.isNotBlank()) appendLine().appendLine(text)
 }.trim()

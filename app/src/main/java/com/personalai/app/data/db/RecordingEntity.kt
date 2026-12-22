@@ -14,6 +14,9 @@ enum class RecordingStatus {
     /** Transcript finished, notes and tasks not extracted yet. */
     TRANSCRIBED,
     EXTRACTING,
+
+    /** Notes and tasks are saved; the transcript is still being rewritten as clean text. */
+    REFINING,
     DONE,
 
     /** The last step failed; see [RecordingEntity.error]. */
@@ -36,6 +39,13 @@ data class RecordingEntity(
     val transcript: String = "",
     /** How much of the audio [transcript] covers, in samples. */
     val transcribedSamples: Long = 0,
+    /** The transcript without filler words, repetitions and mistakes. Empty until it's made. */
+    val refined: String = "",
+    /** How many pieces of the transcript [refined] covers. */
+    val refinedParts: Int = 0,
     val summary: String = "",
     val error: String? = null,
-)
+) {
+    /** The cleaned-up transcript once there is one. */
+    val bestTranscript: String get() = refined.ifBlank { transcript }
+}

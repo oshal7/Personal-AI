@@ -19,27 +19,14 @@
     <string name="chat_role_user">You</string>
     <string name="chat_role_assistant">Assistant</string>
     <string name="chat_typing">Thinking…</string>
-    <string name="chat_greeting">Hi there 👋</string>
-    <string name="chat_greeting_subtitle">What would you like to do today?</string>
     <string name="chat_new_chat">New chat</string>
     <string name="chat_open_history">History</string>
 
-    <string name="category_summarize_title">Summarize</string>
-    <string name="category_summarize_subtitle">Condense long text into key points</string>
-    <string name="category_talk_title">Talk &amp; interpret</string>
-    <string name="category_talk_subtitle">Chat naturally or translate meaning</string>
-    <string name="category_plan_title">Plan &amp; remind</string>
-    <string name="category_plan_subtitle">Turn thoughts into tasks</string>
-    <string name="category_calculate_title">Calculate</string>
-    <string name="category_calculate_subtitle">Quick math &amp; conversions</string>
 
     <string name="voice_input">Voice input</string>
     <string name="voice_listening">Listening…</string>
     <string name="voice_stop">Stop listening</string>
 
-    <string name="task_suggestion_title">Save this as a task?</string>
-    <string name="task_suggestion_add">Add task</string>
-    <string name="task_suggestion_dismiss">Dismiss</string>
 
     <string name="history_title">History</string>
     <string name="history_empty">No conversations yet</string>
@@ -93,11 +80,6 @@
     <string name="settings_model_queued">Waiting for the current download…</string>
     <string name="settings_speech_title">Speech to text</string>
     <string name="settings_speech_subtitle">Turns recordings and chat voice input into text, without internet.</string>
-    <string name="settings_language_title">Language you speak</string>
-    <string name="settings_language_subtitle">Hindi + English picks the main language for each stretch of speech. It takes longer than choosing one.</string>
-    <string name="settings_language_mixed">Hindi + English</string>
-    <string name="settings_language_hindi">Hindi</string>
-    <string name="settings_language_english">English</string>
 
     <string name="save">Save</string>
     <string name="cancel">Cancel</string>
@@ -108,12 +90,9 @@
     <string name="voice_transcribing">Turning speech into text…</string>
     <string name="chat_model_busy">Organising a recording. Chat is available again in a moment.</string>
 
-    <string name="tab_journal">Journal</string>
-    <string name="tab_chat">Chat</string>
     <string name="tab_notes">Notes</string>
     <string name="tab_tasks">Tasks</string>
 
-    <string name="journal_title">Journal</string>
     <string name="journal_empty">Tap the microphone and talk for as long as you like. You\'ll get a transcript, a summary, notes and tasks.</string>
     <string name="journal_unsupported">This phone\'s processor can\'t run the speech model. You can still record and play back audio.</string>
     <string name="journal_models_title">Finish setting up</string>
@@ -125,7 +104,6 @@
 
     <string name="recording_channel">Recording</string>
     <string name="recording_start">Start recording</string>
-    <string name="recording_hint">Tap to record</string>
     <string name="recording_in_progress">Recording</string>
     <string name="recording_paused">Recording paused</string>
     <string name="recording_active_hint">Pauses are fine. Recording continues until you stop it, even with the screen off.</string>
@@ -187,4 +165,80 @@
     <string name="tasks_filter_all">All</string>
     <string name="tasks_filter_todos">To-dos</string>
     <string name="tasks_filter_reminders">Reminders</string>
+    <string name="tab_home">Home</string>
+    <string name="tab_ask">Ask</string>
+    <string name="home_good_morning">Good morning</string>
+    <string name="home_good_afternoon">Good afternoon</string>
+    <string name="home_good_evening">Good evening</string>
+    <string name="home_today">Today</string>
+    <string name="home_suggestions">Ideas for you</string>
+    <string name="home_recordings">Recordings</string>
+    <string name="home_better_model">%1$s is now the recommended model. It follows instructions better and understands photos. Tap to get it in Settings.</string>
+
+    <string name="recorder_listening">Listening</string>
+    <string name="recorder_minimize">Keep recording and go back</string>
+    <string name="recorder_saved">Saved</string>
+    <string name="recorder_saved_hint">Your notes, tasks and clean text are being made. You\'ll get a notification.</string>
+
+    <string name="quick_talk">Quick Talk</string>
+    <string name="widget_talk">Talk</string>
+    <string name="shortcut_ask">Ask by voice</string>
+    <string name="share_target_label">Ask Personal AI</string>
+    <string name="settings_quick_title">Quick access</string>
+    <string name="settings_quick_subtitle">Start recording from anywhere, even the lock screen. It keeps going until you stop it.</string>
+    <string name="quick_side_button">Side button</string>
+    <string name="quick_side_button_hint">Samsung: Settings, Advanced features, Side button, then set double press to open Quick Talk. On other phones, choose Quick Talk wherever a button or gesture can open an app.</string>
+    <string name="quick_assistant">Assistant gesture</string>
+    <string name="quick_assistant_hint">Tap to choose Personal AI as the default assistant app. Holding the power button or swiping from a corner then starts recording.</string>
+    <string name="quick_tile">Quick Settings tile</string>
+    <string name="quick_tile_hint">Tap to add it. Pull down from the top of the screen to start or stop.</string>
+    <string name="quick_tile_manual_hint">Pull down Quick Settings, tap edit, and drag in Quick Talk.</string>
+    <string name="quick_widget">Home screen widget</string>
+    <string name="quick_widget_hint">Tap to add a widget with Talk and Ask buttons.</string>
+
+    <string name="settings_language_title">Languages you speak</string>
+    <string name="settings_language_subtitle">Works offline with no extra download: the speech and chat models already include these languages. Keep only the ones you use, so they aren\'t confused with each other.</string>
+    <string name="settings_language_add">Add a language</string>
+    <string name="settings_language_remove">Remove %1$s</string>
+    <string name="settings_assistant_title">Assistant</string>
+    <string name="settings_assistant_subtitle">How it answers and what it remembers. All of it stays on this phone.</string>
+    <string name="settings_spoken_replies">Read answers aloud</string>
+    <string name="settings_spoken_replies_hint">When you ask by voice</string>
+    <string name="settings_learn">Learn about me</string>
+    <string name="settings_learn_hint">Remember lasting facts from recordings, such as family, work and preferences</string>
+    <string name="settings_memory_hint">See, add and delete what it remembers</string>
+    <string name="settings_voices">Voices for reading aloud</string>
+    <string name="settings_voices_hint">Opens Android\'s settings. Install the voices you need, such as Thai, while you\'re online.</string>
+    <string name="settings_model_add_photos">Add photo support</string>
+
+    <string name="memory_title">What I know about you</string>
+    <string name="memory_explanation">Used to give you answers and ideas that fit. Delete anything that\'s wrong.</string>
+    <string name="memory_add">Add</string>
+    <string name="memory_add_hint">I\'m allergic to peanuts</string>
+    <string name="memory_forget">Forget this</string>
+    <string name="memory_forget_all">Forget everything</string>
+    <string name="memory_forget_all_confirm">Tap again to forget everything</string>
+
+    <string name="chat_greeting">What can I help with?</string>
+    <string name="chat_greeting_subtitle">Ask by voice or text. You can also say \"remind me to…\", \"note that…\" or \"remember that…\".</string>
+    <string name="starter_photo_title">Ask about a photo</string>
+    <string name="starter_photo_subtitle">A menu, a sign, a document or anything else</string>
+    <string name="starter_plan_title">Plan my day</string>
+    <string name="starter_plan_subtitle">From your open tasks and reminders</string>
+    <string name="starter_plan_prompt">Help me plan the rest of my day around my open tasks.</string>
+    <string name="starter_translate_title">Say it in %1$s</string>
+    <string name="starter_translate_subtitle">With how to pronounce it</string>
+    <string name="starter_translate_prompt">How do I say in %1$s:\u0020</string>
+    <string name="photo">Photo</string>
+    <string name="photo_add">Add a photo</string>
+    <string name="photo_take">Take a photo</string>
+    <string name="photo_choose">Choose a photo</string>
+    <string name="photo_remove">Remove photo</string>
+    <string name="photo_unsupported">The chat model in use can\'t look at photos. Choose a Gemma 4 model in Settings.</string>
+    <string name="photo_needs_download">Looking at photos needs one more download (about 560 MB).</string>
+    <string name="photo_downloading">Photo support is downloading. You can send this when it\'s done.</string>
+
+    <string name="transcript_refined">Refined</string>
+    <string name="transcript_original">Original</string>
+    <string name="status_refining">Writing a clean version…</string>
 </resources>

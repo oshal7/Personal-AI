@@ -12,15 +12,18 @@ import java.io.IOException
 import kotlinx.coroutines.CancellationException
 
 /**
- * Takes recordings from audio to transcript to saved notes and tasks. A step whose model isn't
+ * Takes recordings from audio to transcript to saved notes and tasks, and then to a cleaned-up
+ * transcript, which takes longest and is needed least urgently. A step whose model isn't
  * downloaded yet is left waiting rather than failed, so recording works before any setup.
  */
 class JournalProcessor(
     private val recordings: RecordingRepository,
     private val speechToText: SpeechToText,
     private val textGenerator: TextGenerator,
+    private val learn: suspend (recordingId: Long, facts: List<String>) -> Unit = { _, _ -> },
 ) {
     private val extractor = InsightExtractor(textGenerator)
+    private val refiner = TranscriptRefiner(textGenerator)
 
     suspend fun hasWork(): Boolean = nextRecording() != null
 
@@ -36,7 +39,8 @@ class JournalProcessor(
                     } else {
                         // Everything is transcribed by now: make room for the chat model.
                         speechToText.release()
-                        extract(recording)?.let { onReady(recording, it) }
+                        if (recording.status == RecordingStatus.REFINING) refine(recording)
+                        else extract(recording)?.let { onReady(recording, it) }
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -56,6 +60,7 @@ class JournalProcessor(
         }
         if (textGenerator.isReady()) {
             recordings.withStatus(RecordingStatus.TRANSCRIBED, RecordingStatus.EXTRACTING).firstOrNull()?.let { return it }
+            recordings.withStatus(RecordingStatus.REFINING).firstOrNull()?.let { return it }
         }
         return null
     }
@@ -81,9 +86,27 @@ class JournalProcessor(
     private suspend fun extract(recording: RecordingEntity): SavedInsights? {
         recordings.setStatus(recording.id, RecordingStatus.EXTRACTING)
         val insights = extractor.extract(recording.transcript)
-        if (insights.summary.isBlank() && insights.notes.isEmpty() && insights.todos.isEmpty()) {
+        if (insights.summary.isBlank() && insights.notes.isEmpty() && insights.todos.isEmpty() && insights.facts.isEmpty()) {
             throw IOException("The chat model's answer couldn't be understood")
         }
-        return recordings.saveInsights(recording.id, insights)
+        return recordings.saveInsights(recording.id, insights)?.also { learn(recording.id, insights.facts) }
+    }
+
+    private suspend fun refine(recording: RecordingEntity) {
+        try {
+            val refined = mutableListOf<String>()
+            if (recording.refinedParts > 0) refined += recording.refined
+            for ((index, part) in refiner.parts(recording.transcript).withIndex().drop(recording.refinedParts)) {
+                refined += refiner.refine(part)
+                recordings.saveRefined(recording.id, refined.joinToString("\n\n"), index + 1)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Everything that matters is saved by now, so the page simply shows the original transcript.
+            Log.e("JournalProcessor", "Couldn't clean up the transcript of ${recording.id}", e)
+            recordings.saveRefined(recording.id, "", 0)
+        }
+        recordings.setStatus(recording.id, RecordingStatus.DONE)
     }
 }

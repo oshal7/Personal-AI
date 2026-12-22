@@ -19,7 +19,7 @@ import kotlinx.coroutines.withContext
 class WhisperEngine {
 
     private external fun nativeLoad(modelPath: String): Long
-    private external fun nativeTranscribe(handle: Long, samples: FloatArray, language: String, hindiPrompt: String, threads: Int): ByteArray?
+    private external fun nativeTranscribe(handle: Long, samples: FloatArray, languages: String, hindiPrompt: String, threads: Int): ByteArray?
     private external fun nativeAbort(handle: Long)
     private external fun nativeFree(handle: Long)
 
@@ -44,10 +44,11 @@ class WhisperEngine {
     /**
      * Transcribes up to 30 seconds of 16 kHz mono audio in the range -1..1.
      *
-     * @param language "en", "hi", or null to decide between the two from the audio.
+     * @param languages codes such as "en" or "th" of the languages that may be spoken. With more than
+     * one, the language is decided from the audio.
      * @param hindiPrompt example text that steers spelling and script when the audio is Hindi.
      */
-    suspend fun transcribe(samples: FloatArray, language: String?, hindiPrompt: String = ""): String = coroutineScope {
+    suspend fun transcribe(samples: FloatArray, languages: List<String>, hindiPrompt: String = ""): String = coroutineScope {
         // A chunk takes seconds of native work, so cancellation has to reach into whisper.cpp.
         val abortOnCancel = launch(start = CoroutineStart.UNDISPATCHED) {
             try {
@@ -58,7 +59,7 @@ class WhisperEngine {
         }
         val text = withContext(dispatcher) {
             check(handle != 0L) { "No speech model loaded" }
-            val bytes = nativeTranscribe(handle, samples, language.orEmpty(), hindiPrompt, threadCount())
+            val bytes = nativeTranscribe(handle, samples, languages.joinToString(","), hindiPrompt, threadCount())
             ensureActive()
             bytes?.toString(Charsets.UTF_8)?.trim() ?: throw IOException("Transcription failed")
         }

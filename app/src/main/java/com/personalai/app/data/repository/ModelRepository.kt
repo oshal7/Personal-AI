@@ -190,9 +190,9 @@ class ModelRepository(private val context: Context) {
         }
     }.flowOn(Dispatchers.IO)
 
-    fun delete(model: ModelInfo) {
-        localFile(model).delete()
-        File(modelsDir, "${model.fileName}.part").delete()
+    fun delete(model: ModelInfo) = model.downloads.forEach {
+        localFile(it).delete()
+        File(modelsDir, "${it.fileName}.part").delete()
     }
 
     private fun verifyChecksum(file: File, expectedSha256: String): Boolean {

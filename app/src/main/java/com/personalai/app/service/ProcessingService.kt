@@ -18,6 +18,7 @@ import com.personalai.app.PersonalAiApplication
 import com.personalai.app.R
 import com.personalai.app.data.repository.SavedInsights
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -56,6 +57,13 @@ class ProcessingService : Service() {
             do {
                 app.journalProcessor.processAll { recording, saved -> notifyReady(recording.id, saved) }
             } while (app.journalProcessor.hasWork())
+            try {
+                app.suggestionMaker.refresh()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "No new suggestions", e)
+            }
         } finally {
             if (wakeLock.isHeld) wakeLock.release()
             withContext(kotlinx.coroutines.NonCancellable) {

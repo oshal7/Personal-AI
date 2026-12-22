@@ -2,7 +2,9 @@ package com.personalai.app.journal
 
 import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WhenParserTest {
@@ -78,6 +80,37 @@ class WhenParserTest {
         check("Friday को", "2026-12-25T09:00")
         check("kal shaam 6 baje", "2026-12-23T18:00")
         check("aaj raat 9 baje", "2026-12-22T21:00")
+    }
+
+    @Test
+    fun `Thai`() {
+        check("พรุ่งนี้ 9 โมงเช้า", "2026-12-23T09:00")
+        check("พรุ่งนี้เก้าโมงเช้า", "2026-12-23T09:00")
+        check("วันนี้ 5 โมงเย็น", "2026-12-22T17:00")
+        check("มะรืนนี้บ่าย 2 โมง", "2026-12-24T14:00")
+        check("บ่ายสามโมงครึ่ง", "2026-12-22T15:30")
+        check("คืนนี้ 2 ทุ่ม", "2026-12-22T20:00")
+        check("พรุ่งนี้ตีห้า", "2026-12-23T05:00")
+        check("พรุ่งนี้เที่ยง", "2026-12-23T12:00")
+        check("อีก 20 นาที", "2026-12-22T14:50")
+        check("อีกสองชั่วโมง", "2026-12-22T16:30")
+        check("วันศุกร์ 10 โมง", "2026-12-25T10:00")
+        check("วันที่ 5 มกราคม", "2027-01-05T09:00")
+        check("อาทิตย์หน้า", "2026-12-29T09:00")
+        check("เตือนฉันพรุ่งนี้ 9 โมงเช้าให้ไปสนามบิน", "2026-12-23T09:00")
+    }
+
+    @Test
+    fun `an amount of time alone counts from now`() = check("20 minutes", "2026-12-22T14:50")
+
+    @Test
+    fun `tells sentences with a time from those without`() {
+        for (text in listOf("Call mom on Sunday", "Turn off the oven in 20 minutes", "Pay rent on 1 January", "बैंक जाना परसों शाम को")) {
+            assertTrue(text, WhenParser.mentionsWhen(text))
+        }
+        for (text in listOf("Buy sun cream", "Read the March report", "Marry the plan with the budget")) {
+            assertFalse(text, WhenParser.mentionsWhen(text))
+        }
     }
 
     @Test

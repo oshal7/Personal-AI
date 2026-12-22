@@ -27,7 +27,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-private class FakeRecordingDao : RecordingDao {
+internal class FakeRecordingDao : RecordingDao {
     val rows = MutableStateFlow<Map<Long, RecordingEntity>>(emptyMap())
     private var nextId = 1L
 
@@ -45,12 +45,13 @@ private class FakeRecordingDao : RecordingDao {
     override suspend fun finishAudio(id: Long, durationMillis: Long, status: RecordingStatus) = edit(id) { it.copy(durationMillis = durationMillis, status = status) }
     override suspend fun setTranscript(id: Long, transcript: String, transcribedSamples: Long) =
         edit(id) { it.copy(transcript = transcript, transcribedSamples = transcribedSamples) }
+    override suspend fun setRefined(id: Long, refined: String, refinedParts: Int) = edit(id) { it.copy(refined = refined, refinedParts = refinedParts) }
     override suspend fun setTitle(id: Long, title: String) = edit(id) { it.copy(title = title) }
     override suspend fun setInsights(id: Long, title: String, summary: String) = edit(id) { it.copy(title = title, summary = summary) }
     override suspend fun deleteById(id: Long) { rows.value -= id }
 }
 
-private class FakeNoteDao : NoteDao {
+internal class FakeNoteDao : NoteDao {
     val rows = MutableStateFlow<List<NoteEntity>>(emptyList())
     private var nextId = 1L
 
@@ -94,6 +95,9 @@ class JournalProcessorTest {
     private var transcribeChunk: (SpeechChunk) -> String = { "chunk ${it.startSample / SAMPLE_RATE}" }
     private var reply = "TITLE: Plans\nSUMMARY: I made plans.\nNOTE: Blue is nice\nTODO: Buy milk\nREMINDER: Call mom | tomorrow 5 pm"
 
+    private var refine: (String) -> String = { it }
+    private val learned = mutableListOf<String>()
+
     private val processor by lazy {
         JournalProcessor(
             repository,
@@ -104,8 +108,10 @@ class JournalProcessorTest {
             },
             object : TextGenerator {
                 override suspend fun isReady() = chatReady
-                override suspend fun generate(system: String, user: String, maxTokens: Int) = reply
+                override suspend fun generate(system: String, user: String, maxTokens: Int) =
+                    if (system.startsWith("You clean up")) refine(user.removePrefix("Transcript:\n")) else reply
             },
+            learn = { _, facts -> learned += facts },
         )
     }
 
@@ -209,6 +215,55 @@ class JournalProcessorTest {
         assertTrue(tasks.first { it.title == "Buy milk" }.isDone)
         assertEquals(1, noteDao.rows.value.size)
         assertEquals(1, alarms.size)
+    }
+
+    @Test
+    fun `the transcript is cleaned up after the results are ready`() = runTest {
+        reply += "\nABOUT: Lives in Pune."
+        transcribeChunk = { "um so I I went to the the market" }
+        refine = { "I went to the market." }
+        var statusWhenReady: RecordingStatus? = null
+        val id = record(seconds = 3)
+
+        processor.processAll { recording, _ -> statusWhenReady = recordingDao.rows.value[recording.id]?.status }
+
+        assertEquals(RecordingStatus.REFINING, statusWhenReady)
+        val recording = repository.get(id)!!
+        assertEquals("I went to the market.", recording.refined)
+        assertEquals("um so I I went to the the market", recording.transcript)
+        assertEquals(RecordingStatus.DONE, recording.status)
+        assertEquals(listOf("Lives in Pune"), learned)
+    }
+
+    @Test
+    fun `cleaning up continues after an interruption, and never loses text`() = runTest {
+        transcribeChunk = { (1..200).joinToString(" ") { "This is sentence $it of a very long story that goes on." } }
+        val id = record(seconds = 3)
+        val seen = mutableListOf<String>()
+        refine = { if (seen.isNotEmpty()) throw kotlinx.coroutines.CancellationException("app closed") else it.also(seen::add) }
+        runCatching { processor.processAll() }
+        assertEquals(RecordingStatus.REFINING, repository.get(id)!!.status)
+        assertEquals(1, repository.get(id)!!.refinedParts)
+
+        // A summary instead of a rewrite must not replace what was said.
+        refine = { seen += it; "A long story." }
+        processor.processAll()
+
+        val recording = repository.get(id)!!
+        assertEquals(RecordingStatus.DONE, recording.status)
+        assertEquals(seen.distinct().size, seen.size)
+        assertEquals(recording.transcript.split(Regex("\\s+")), recording.refined.split(Regex("\\s+")))
+    }
+
+    @Test
+    fun `failing to clean up keeps the results and the original transcript`() = runTest {
+        refine = { throw java.io.IOException("out of memory") }
+        val id = record(seconds = 3)
+        processor.processAll()
+        val recording = repository.get(id)!!
+        assertEquals(RecordingStatus.DONE, recording.status)
+        assertEquals("chunk 0", recording.bestTranscript)
+        assertEquals(2, taskDao.getForRecording(id).size)
     }
 
     @Test

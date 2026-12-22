@@ -1,47 +1,67 @@
 package com.personalai.app.ui.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.personalai.app.R
-import com.personalai.app.data.prefs.SpeechLanguage
+import com.personalai.app.domain.model.Language
+import com.personalai.app.domain.model.Languages
 import com.personalai.app.domain.model.ModelKind
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
+fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onOpenMemory: () -> Unit) {
     val models by viewModel.models.collectAsState()
     val isSwitching by viewModel.isSwitching.collectAsState()
-    val speechLanguage by viewModel.speechLanguage.collectAsState()
+    val languages by viewModel.languages.collectAsState()
+    val spokenReplies by viewModel.spokenReplies.collectAsState()
+    val learnAboutMe by viewModel.learnAboutMe.collectAsState()
 
     Scaffold(
         topBar = {
@@ -68,7 +88,18 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                 }
             }
             item { SectionHeader(R.string.settings_language_title, R.string.settings_language_subtitle) }
-            item { LanguagePicker(speechLanguage, viewModel::setSpeechLanguage) }
+            item { LanguagePicker(languages, onAdd = viewModel::addLanguage, onRemove = viewModel::removeLanguage) }
+
+            item { SectionHeader(R.string.settings_quick_title, R.string.settings_quick_subtitle) }
+            item { QuickAccessOptions() }
+
+            item { SectionHeader(R.string.settings_assistant_title, R.string.settings_assistant_subtitle) }
+            item {
+                SwitchRow(R.string.settings_spoken_replies, R.string.settings_spoken_replies_hint, spokenReplies, viewModel::setSpokenReplies)
+                SwitchRow(R.string.settings_learn, R.string.settings_learn_hint, learnAboutMe, viewModel::setLearnAboutMe)
+                LinkRow(R.string.memory_title, R.string.settings_memory_hint, onClick = onOpenMemory)
+                VoicesRow()
+            }
 
             for ((kind, title, subtitle) in modelSections) {
                 item(key = kind) { SectionHeader(title, subtitle) }
@@ -104,22 +135,78 @@ private fun SectionHeader(titleRes: Int, subtitleRes: Int) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LanguagePicker(selected: SpeechLanguage, onSelect: (SpeechLanguage) -> Unit) {
-    val labels = mapOf(
-        SpeechLanguage.MIXED to R.string.settings_language_mixed,
-        SpeechLanguage.HINDI to R.string.settings_language_hindi,
-        SpeechLanguage.ENGLISH to R.string.settings_language_english,
-    )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        labels.forEach { (language, label) ->
-            FilterChip(
-                selected = language == selected,
-                onClick = { onSelect(language) },
-                label = { Text(stringResource(label)) },
+private fun LanguagePicker(selected: List<Language>, onAdd: (Language) -> Unit, onRemove: (Language) -> Unit) {
+    var isAdding by remember { mutableStateOf(false) }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        selected.forEach { language ->
+            InputChip(
+                selected = true,
+                onClick = { onRemove(language) },
+                enabled = selected.size > 1,
+                label = { Text(language.name) },
+                trailingIcon = {
+                    if (selected.size > 1) {
+                        Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.settings_language_remove, language.name), modifier = Modifier.size(18.dp))
+                    }
+                },
             )
         }
+        AssistChip(
+            onClick = { isAdding = true },
+            label = { Text(stringResource(R.string.settings_language_add)) },
+            leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp)) },
+        )
     }
+    if (isAdding) {
+        AlertDialog(
+            onDismissRequest = { isAdding = false },
+            title = { Text(stringResource(R.string.settings_language_add)) },
+            text = {
+                LazyColumn {
+                    items(Languages.all - selected.toSet(), key = { it.code }) { language ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                isAdding = false
+                                onAdd(language)
+                            }.padding(vertical = 14.dp),
+                        ) {
+                            Text(language.name, modifier = Modifier.weight(1f))
+                            Text(language.nativeName, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { isAdding = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+}
+
+@Composable
+internal fun LinkRow(titleRes: Int, hintRes: Int, onClick: (() -> Unit)?) {
+    Column(modifier = Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(vertical = 10.dp)) {
+        Text(stringResource(titleRes), style = MaterialTheme.typography.bodyLarge)
+        Text(stringResource(hintRes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun SwitchRow(titleRes: Int, hintRes: Int, isOn: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().toggleable(value = isOn, role = Role.Switch, onValueChange = onChange),
+    ) {
+        Box(modifier = Modifier.weight(1f)) { LinkRow(titleRes, hintRes, onClick = null) }
+        Switch(checked = isOn, onCheckedChange = null, modifier = Modifier.padding(start = 12.dp))
+    }
+}
+
+/** Reading aloud uses Android's own voices, which can be downloaded there for offline use. */
+@Composable
+private fun VoicesRow() {
+    val context = LocalContext.current
+    LinkRow(R.string.settings_voices, R.string.settings_voices_hint) { context.openSettings("com.android.settings.TTS_SETTINGS") }
 }
 
 @Composable
@@ -146,8 +233,9 @@ private fun ModelRow(
                     )
                 }
             }
+            if (item.model.description.isNotEmpty()) Text(item.model.description, style = MaterialTheme.typography.bodyMedium)
             Text(
-                stringResource(R.string.settings_model_size, item.model.approxSizeBytes / 1_000_000_000.0),
+                stringResource(R.string.settings_model_size, item.model.downloads.sumOf { it.approxSizeBytes } / 1_000_000_000.0),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -175,6 +263,10 @@ private fun ModelRow(
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                 horizontalArrangement = Arrangement.End,
             ) {
+                val isWaiting = item.downloadPercent != null || item.isQueued
+                if (item.canAddPhotos && !isWaiting) {
+                    OutlinedButton(onClick = onDownload) { Text(stringResource(R.string.settings_model_add_photos)) }
+                }
                 when {
                     item.isActive -> Unit
                     item.isDownloaded -> {
@@ -185,7 +277,7 @@ private fun ModelRow(
                             Text(stringResource(R.string.settings_model_use))
                         }
                     }
-                    item.downloadPercent != null || item.isQueued -> Unit
+                    isWaiting -> Unit
                     else -> {
                         OutlinedButton(onClick = onDownload) {
                             Text(stringResource(R.string.settings_model_download))

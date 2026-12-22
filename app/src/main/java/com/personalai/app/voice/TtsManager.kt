@@ -5,6 +5,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,6 +30,9 @@ class TtsManager(context: Context) {
         if (!ready) _state.value = State.Error("Text-to-speech isn't available on this device")
     }
 
+    /** Sentences handed to the engine that it hasn't finished yet. */
+    private val pending = AtomicInteger()
+
     init {
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
@@ -36,23 +40,37 @@ class TtsManager(context: Context) {
             }
 
             override fun onDone(utteranceId: String?) {
-                _state.value = State.Idle
+                if (pending.decrementAndGet() <= 0) _state.value = State.Idle
             }
 
             @Deprecated("Required override of the deprecated single-arg onError")
             override fun onError(utteranceId: String?) {
+                pending.set(0)
                 _state.value = State.Error("Speech playback failed")
             }
         })
     }
 
+    /** Reads [text] aloud, in a voice for the language it's written in. */
     fun speak(text: String) {
-        if (!ready || text.isBlank()) return
-        tts.language = Locale.getDefault()
-        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
+        stop()
+        add(text)
+    }
+
+    /** Like [speak], but waits for what's being read now, so a reply can be read while it's being written. */
+    fun add(text: String) {
+        val plain = text.replace(Regex("""[*_`#>|~]"""), "").trim()
+        if (!ready || plain.none { it.isLetterOrDigit() }) return
+        for ((locale, part) in SpokenLanguage.split(plain)) {
+            // Falls back to the phone's own voice when this language's voice isn't installed.
+            if (tts.setLanguage(locale) < TextToSpeech.LANG_AVAILABLE) tts.setLanguage(Locale.getDefault())
+            pending.incrementAndGet()
+            tts.speak(part, TextToSpeech.QUEUE_ADD, null, UUID.randomUUID().toString())
+        }
     }
 
     fun stop() {
+        pending.set(0)
         tts.stop()
         _state.value = State.Idle
     }

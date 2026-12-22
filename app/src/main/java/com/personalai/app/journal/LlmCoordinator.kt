@@ -49,6 +49,13 @@ class LlmCoordinator(
             true
         }
 
+    /** Lets the active model look at photos. Only call inside [withConversation]'s block. */
+    suspend fun preparePhotos() {
+        val vision = userPreferences.activeModel.first().vision?.takeIf(modelRepository::isDownloaded)
+            ?: throw IOException("Photo support isn't downloaded")
+        session.loadVision(modelRepository.localFile(vision).absolutePath)
+    }
+
     /** Makes [conversation] be set up from scratch next time, e.g. after its messages were edited. */
     suspend fun forget(conversation: Any) = mutex.withLock {
         if (owner === conversation) owner = null
@@ -73,12 +80,17 @@ class LlmCoordinator(
             owner = null
             session.setSystemPrompt(system)
             val reply = StringBuilder()
-            session.sendUserPrompt(user, maxTokens).collect { reply.append(it) }
+            session.sendUserPrompt(user, maxTokens, temperature = PRECISE).collect { reply.append(it) }
             if (reply.isBlank()) throw IOException("The chat model gave no answer")
             reply.toString()
         } finally {
             _isWorkingInBackground.value = false
         }
+    }
+
+    private companion object {
+        /** Little randomness, so extracting and rewriting stick to what was said. */
+        const val PRECISE = 0.2f
     }
 
     private suspend fun ensureLoaded(): Boolean {

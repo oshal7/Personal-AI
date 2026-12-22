@@ -19,6 +19,8 @@ object WhenParser {
     private const val AMOUNT = """(\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten)\s*(min|hour|hr|day|week|month)"""
     private val relative = Regex("""\b(?:in|after)\s+$AMOUNT""")
     private val relativeLater = Regex("""\b$AMOUNT[a-z]*\s+(?:from now|later)""")
+    private val amountOnly = Regex("""$AMOUNT[a-z]*""")
+    private val dayWord = Regex("""\b(?:today|tonight|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day|next (?:week|month)|this (?:morning|afternoon|evening|weekend))\b""")
     private val monthNames = Month.entries.associateBy { it.name.lowercase().take(3) }
     private const val MONTH = """(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*"""
     private val dayMonth = Regex("""\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?$MONTH\b(?:,?\s+(20\d{2}))?""")
@@ -34,15 +36,22 @@ object WhenParser {
 
     /** Whether the text names a time of day such as "9 am" or "17:30", not only a day. */
     fun hasClockTime(text: String): Boolean =
-        HindiTime.toEnglish(text).let { clockWithHalf.containsMatchIn(it) || clock24.containsMatchIn(it) || "o'clock" in it }
+        toEnglish(text).let { clockWithHalf.containsMatchIn(it) || clock24.containsMatchIn(it) || "o'clock" in it }
+
+    /** Whether the text says when something happens, by time, day or date. */
+    fun mentionsWhen(text: String): Boolean = hasClockTime(text) || toEnglish(text).let { english ->
+        listOf(relative, relativeLater, isoDate, dayMonth, monthDay, dayWord).any { it.containsMatchIn(english) }
+    }
+
+    private fun toEnglish(text: String): String = HindiTime.toEnglish(ThaiTime.toEnglish(text))
 
     /** Returns null when the phrase has no usable date or time. The result may be in the past. */
     fun parse(phrase: String, now: LocalDateTime): LocalDateTime? {
-        val text = HindiTime.toEnglish(phrase.trim())
+        val text = toEnglish(phrase.trim())
         if (text.isEmpty()) return null
 
         val time = timeIn(text)
-        (relative.find(text) ?: relativeLater.find(text))?.let { match ->
+        (relative.find(text) ?: relativeLater.find(text) ?: amountOnly.matchEntire(text))?.let { match ->
             val amount = match.groupValues[1].let { numberWords[it] ?: it.toLongOrNull() } ?: return null
             return when (match.groupValues[2]) {
                 "min" -> now.plusMinutes(amount)

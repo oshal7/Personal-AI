@@ -9,7 +9,6 @@ import com.personalai.app.data.db.RecordingStatus
 import com.personalai.app.data.db.TaskDao
 import com.personalai.app.data.db.TaskEntity
 import com.personalai.app.journal.Insights
-import com.personalai.app.journal.WhenParser
 import com.personalai.app.reminder.ReminderScheduler
 import java.io.File
 import java.time.Instant
@@ -95,6 +94,8 @@ class RecordingRepository(
     suspend fun saveTranscript(id: Long, transcript: String, transcribedSamples: Long) =
         recordingDao.setTranscript(id, transcript, transcribedSamples)
 
+    suspend fun saveRefined(id: Long, refined: String, parts: Int) = recordingDao.setRefined(id, refined, parts)
+
     suspend fun rename(id: Long, title: String) = recordingDao.setTitle(id, title)
 
     /** Continues a failed recording from the step that failed. */
@@ -108,6 +109,7 @@ class RecordingRepository(
     /** Transcribes and extracts again from scratch, e.g. after switching to a better model. */
     suspend fun startOver(id: Long) {
         val recording = get(id) ?: return
+        recordingDao.setRefined(id, "", 0)
         if (audioFile(recording) != null) {
             recordingDao.setTranscript(id, "", 0)
             recordingDao.setStatus(id, RecordingStatus.QUEUED)
@@ -128,7 +130,7 @@ class RecordingRepository(
         val previous = taskDao.getForRecording(id)
         val finishedTitles = previous.filter { it.isDone }.map { it.title.lowercase() }.toSet()
         val tasks = insights.todos.filter { it.title.lowercase() !in finishedTitles }.map { draft ->
-            val time = draft.whenPhrase?.let { WhenParser.parse(it, recordedAt) }
+            val time = draft.dueAt(recordedAt)
             TaskEntity(
                 // Keep a time that couldn't be understood visible rather than dropping it.
                 title = if (draft.whenPhrase != null && draft.whenPhrase != draft.title && time == null) "${draft.title} (${draft.whenPhrase})" else draft.title,
@@ -149,7 +151,8 @@ class RecordingRepository(
             }
             tasks.forEach { saved += it.copy(id = taskDao.insert(it)) }
             recordingDao.setInsights(id, title, insights.summary)
-            recordingDao.setStatus(id, RecordingStatus.DONE)
+            recordingDao.setRefined(id, "", 0)
+            recordingDao.setStatus(id, RecordingStatus.REFINING)
         }
         previous.forEach { reminderScheduler.cancel(it.id) }
         saved.forEach { task -> task.reminderAtMillis?.let { reminderScheduler.schedule(task.id, task.title, it) } }

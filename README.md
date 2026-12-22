@@ -1,28 +1,39 @@
 # Personal AI
 
-An offline, on-device personal assistant for Android. Talk for as long as you like and it
-turns the recording into a transcript, a summary, notes, to-dos and reminders. Everything runs
-on the phone; the internet is only needed once, to download the models.
+An offline, on-device personal assistant for Android that you mostly talk to. Speak for as long as
+you like and it turns that into clean text, a summary, notes, to-dos and reminders. Ask it questions
+by voice, text or photo. Everything runs on the phone; the internet is only needed to download the
+models.
+
+The thinking behind the current design is in [docs/audio-first-plan.md](docs/audio-first-plan.md).
 
 ## What it does
 
-- **Journal**: records until you press stop, also with the screen off. The audio is saved as you
-  speak, so a crash or a flat battery costs at most the last moments.
-- **Transcripts** in English, Hindi or a mix, using [whisper.cpp](https://github.com/ggml-org/whisper.cpp).
-- **Notes, to-dos and reminders** picked out of each recording by the local chat model and saved
-  automatically, each with a link back to its recording. Reminders use real Android alarms.
-- **Chat** with a local model through [llama.cpp](https://github.com/ggml-org/llama.cpp), with
-  spaces (a named context with its own instructions) and dictation.
+- **Record** from the button in the middle of every tab. It keeps going, also with the screen off,
+  until you press stop. The audio is saved as you speak, so a crash costs at most the last moments.
+- **Quick Talk** starts recording from outside the app: a side button, the assistant gesture, a
+  Quick Settings tile, a widget, a launcher shortcut or a headset button. See Settings, Quick access.
+- **Refined text**: each recording is rewritten without filler words, repetitions and false starts.
+  The original transcript is one tap away.
+- **Notes, to-dos and reminders** are picked out of each recording and saved, with a link back to it.
+  Reminders use real Android alarms.
+- **Ask** by voice, text or photo. Spoken questions get spoken answers. "Remind me to…", "note
+  that…" and "remember that…" create the item right there. Photos and text can be shared to it from
+  other apps.
+- **Memory**: lasting facts about you are learned from recordings and used in answers and ideas. See,
+  correct or switch this off in Settings.
+- **Languages**: English and Hindi to start with. Add or remove Thai and two dozen others in
+  Settings, with no extra download.
 - **Sending to other apps**: a recording can be shared to any app, with a shortcut for Wander.
 
 ## Models
 
 Downloaded from Hugging Face in Settings, checked against a SHA-256, and kept in app-private storage.
 
-| Purpose | Default | Alternative |
+| Purpose | Recommended | Alternatives |
 | --- | --- | --- |
-| Speech | Whisper Large v3 Turbo (574 MB) | Whisper Small (190 MB): faster, more mistakes in Hindi |
-| Chat, notes and tasks | Llama 3.2 3B (2.0 GB) | Gemma 3 4B (2.5 GB): better at finding tasks and times, needs 8 GB+ RAM |
+| Speech | Whisper Large v3 Turbo (574 MB) | Whisper Small (190 MB): faster, many more mistakes outside English |
+| Everything else | Gemma 4 E2B (3.4 GB with photo support) | Gemma 4 E4B (5.2 GB): writes a little better, half as fast, needs 12 GB of memory |
 
 ## Building
 
@@ -57,3 +68,8 @@ How a recording is processed, all under `app/src/main/java/com/personalai/app`:
 3. `audio/SpeechChunker` cuts the audio at pauses and `journal/SpeechToText` transcribes each piece.
 4. `journal/InsightExtractor` asks the chat model for labelled lines. The model only copies time
    phrases ("कल सुबह 10 बजे"); `journal/WhenParser` turns them into dates.
+5. `journal/TranscriptRefiner` rewrites the transcript, part by part.
+6. `assistant/SuggestionMaker` thinks up new ideas for the home screen.
+
+Chats are handled by `ui/chat/ChatViewModel`. `assistant/AssistantContext` adds what's known about the
+user and any related notes, and `assistant/AssistantSaver` handles requests to save something.

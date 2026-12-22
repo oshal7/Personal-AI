@@ -22,6 +22,7 @@ import com.personalai.app.audio.WavWriter
 import com.personalai.app.audio.rms
 import com.personalai.app.audio.samplesToMillis
 import com.personalai.app.journal.Recorder
+import com.personalai.app.quick.TalkTileService
 import kotlin.math.sqrt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -83,6 +84,7 @@ class RecordingService : Service() {
     private suspend fun record() {
         val (id, file) = app.recordingRepository.startRecording()
         recorder.started(id)
+        TalkTileService.refresh(this)
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
         var samples = 0L
         var error: String? = null
@@ -106,6 +108,7 @@ class RecordingService : Service() {
         }
         app.recordingRepository.finishRecording(id, samplesToMillis(samples))
         recorder.finished(error)
+        TalkTileService.refresh(this)
     }
 
     private fun setPaused(paused: Boolean) {

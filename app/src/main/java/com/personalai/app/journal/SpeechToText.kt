@@ -35,10 +35,10 @@ class WhisperSpeechToText(
     override suspend fun transcribe(chunk: SpeechChunk): String {
         if (chunk.isSilent) return ""
         val model = modelRepository.localFile(userPreferences.speechModel.first())
-        val language = userPreferences.speechLanguage.first().code
+        val languages = userPreferences.languages.first().map { it.code }
         return mutex.withLock {
             engine.load(model)
-            engine.transcribe(chunk.toFloats(), language, HINDI_PROMPT)
+            engine.transcribe(chunk.toFloats(), languages, HINDI_PROMPT)
         }
     }
 

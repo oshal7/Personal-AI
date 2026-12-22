@@ -33,7 +33,8 @@ class SpeechInputManager(private val context: Context, private val speechToText:
         data object Listening : State()
         data object Transcribing : State()
         data class PartialResult(val text: String) : State()
-        data class FinalResult(val text: String) : State()
+        /** [endedByUser] is false when Android's recogniser stopped by itself, possibly mid-thought. */
+        data class FinalResult(val text: String, val endedByUser: Boolean) : State()
         data class Error(val message: String) : State()
     }
 
@@ -64,7 +65,7 @@ class SpeechInputManager(private val context: Context, private val speechToText:
             _state.value = State.Listening
             Microphone.record(shouldStop = { finishRequested || recording.isFull }, onSamples = recording::append)
             _state.value = State.Transcribing
-            _state.value = State.FinalResult(speechToText.transcribeAll(recording))
+            _state.value = State.FinalResult(speechToText.transcribeAll(recording), endedByUser = true)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -80,6 +81,7 @@ class SpeechInputManager(private val context: Context, private val speechToText:
             return
         }
         releaseRecognizer()
+        finishRequested = false
 
         val newRecognizer = SpeechRecognizer.createSpeechRecognizer(context)
         recognizer = newRecognizer
@@ -100,7 +102,7 @@ class SpeechInputManager(private val context: Context, private val speechToText:
 
             override fun onResults(results: Bundle?) {
                 val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                _state.value = State.FinalResult(text)
+                _state.value = State.FinalResult(text, endedByUser = finishRequested)
             }
 
             override fun onPartialResults(partialResults: Bundle?) {

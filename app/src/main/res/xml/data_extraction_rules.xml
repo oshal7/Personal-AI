@@ -3,6 +3,7 @@
     <cloud-backup>
         <exclude domain="file" path="models/" />
         <exclude domain="file" path="recordings/" />
+        <exclude domain="file" path="images/" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="models/" />

@@ -25,6 +25,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +41,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,10 +70,11 @@ fun RecordingScreen(viewModel: RecordingViewModel, connectedApps: ConnectedApps,
     val playback by viewModel.playback.collectAsState()
     val context = LocalContext.current
     val installedApps = remember { connectedApps.installed() }
+    var showOriginal by rememberSaveable { mutableStateOf(false) }
     var isMenuOpen by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<RecordingDialog?>(null) }
     val recording = loaded ?: return
-    val isSettled = recording.status in setOf(RecordingStatus.DONE, RecordingStatus.TRANSCRIBED, RecordingStatus.FAILED)
+    val isSettled = recording.status in setOf(RecordingStatus.DONE, RecordingStatus.REFINING, RecordingStatus.TRANSCRIBED, RecordingStatus.FAILED)
 
     Scaffold(
         topBar = {
@@ -155,8 +158,22 @@ fun RecordingScreen(viewModel: RecordingViewModel, connectedApps: ConnectedApps,
             }
             if (recording.transcript.isNotBlank()) {
                 item {
+                    // While it's still being written, the original is the only complete version.
+                    val hasRefined = recording.refined.isNotBlank() && recording.status != RecordingStatus.REFINING
                     SectionTitle(R.string.section_transcript)
-                    SelectionContainer { Text(recording.transcript, style = MaterialTheme.typography.bodyMedium) }
+                    if (hasRefined) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = !showOriginal, onClick = { showOriginal = false }, label = { Text(stringResource(R.string.transcript_refined)) })
+                            FilterChip(selected = showOriginal, onClick = { showOriginal = true }, label = { Text(stringResource(R.string.transcript_original)) })
+                        }
+                    }
+                    SelectionContainer {
+                        Text(
+                            if (hasRefined && !showOriginal) recording.refined else recording.transcript,
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
                 }
             }
         }
@@ -204,16 +221,6 @@ private fun Player(recording: RecordingEntity, playback: Playback, onToggle: () 
             style = MaterialTheme.typography.labelSmall,
         )
     }
-}
-
-@Composable
-private fun SectionTitle(titleRes: Int) {
-    Text(
-        stringResource(titleRes),
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
-    )
 }
 
 @Composable

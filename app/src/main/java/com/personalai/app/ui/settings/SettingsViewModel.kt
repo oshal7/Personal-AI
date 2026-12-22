@@ -3,10 +3,10 @@ package com.personalai.app.ui.settings
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.personalai.app.data.prefs.SpeechLanguage
 import com.personalai.app.data.prefs.UserPreferences
 import com.personalai.app.data.repository.DownloadProgress
 import com.personalai.app.data.repository.ModelRepository
+import com.personalai.app.domain.model.Language
 import com.personalai.app.domain.model.ModelInfo
 import com.personalai.app.domain.model.ModelKind
 import com.personalai.app.domain.model.ModelRegistry
@@ -29,6 +29,8 @@ data class ModelUiItem(
     val isQueued: Boolean,
     val downloadPercent: Int?,
     val downloadError: String?,
+    /** Set when the model is there but the part that lets it see photos isn't. */
+    val canAddPhotos: Boolean,
 )
 
 /**
@@ -61,22 +63,27 @@ class SettingsViewModel(
             ModelRegistry.all.map { model -> uiItem(model, activeIds = setOf(chat.id, speech.id)) }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val speechLanguage: StateFlow<SpeechLanguage> = userPreferences.speechLanguage
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SpeechLanguage.MIXED)
+    val languages: StateFlow<List<Language>> = userPreferences.languages
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val spokenReplies: StateFlow<Boolean> = userPreferences.spokenReplies
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+    val learnAboutMe: StateFlow<Boolean> = userPreferences.learnAboutMe
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
     private fun uiItem(model: ModelInfo, activeIds: Set<String>): ModelUiItem {
         val progress = (modelRepository.downloadState.value as? DownloadProgress.InProgress)
-            ?.takeIf { modelRepository.currentDownload.value?.id == model.id }
+            ?.takeIf { model.downloads.any { it.id == modelRepository.currentDownload.value?.id } }
         val isDownloaded = modelRepository.isDownloaded(model)
         return ModelUiItem(
             model = model,
             isActive = isDownloaded && model.id in activeIds,
             isDownloaded = isDownloaded,
-            isQueued = modelRepository.queuedDownloads.value.any { it.id == model.id },
+            isQueued = modelRepository.queuedDownloads.value.any { queued -> model.downloads.any { it.id == queued.id } },
             downloadPercent = progress?.let {
                 if (it.totalBytes > 0) (it.bytesRead * 100 / it.totalBytes).toInt().coerceIn(0, 100) else 0
             },
-            downloadError = modelRepository.downloadErrors.value[model.id],
+            downloadError = model.downloads.firstNotNullOfOrNull { modelRepository.downloadErrors.value[it.id] },
+            canAddPhotos = isDownloaded && model.vision?.let(modelRepository::isDownloaded) == false,
         )
     }
 
@@ -85,6 +92,9 @@ class SettingsViewModel(
             // Whichever speech model is chosen first should simply work once it has downloaded.
             if (model.kind == ModelKind.SPEECH && !modelRepository.isDownloaded(userPreferences.speechModel.first())) {
                 userPreferences.setSpeechModel(model)
+            }
+            if (model.kind == ModelKind.CHAT && !modelRepository.isDownloaded(userPreferences.activeModel.first())) {
+                userPreferences.setActiveModel(model)
             }
             startDownload(model)
         }
@@ -99,8 +109,23 @@ class SettingsViewModel(
         }
     }
 
-    fun setSpeechLanguage(language: SpeechLanguage) {
-        viewModelScope.launch { userPreferences.setSpeechLanguage(language) }
+    fun addLanguage(language: Language) = changeLanguages { it + language }
+
+    fun removeLanguage(language: Language) = changeLanguages { it - language }
+
+    private fun changeLanguages(change: (List<Language>) -> List<Language>) {
+        viewModelScope.launch {
+            val changed = change(userPreferences.languages.first()).distinct()
+            if (changed.isNotEmpty()) userPreferences.setLanguages(changed)
+        }
+    }
+
+    fun setSpokenReplies(enabled: Boolean) {
+        viewModelScope.launch { userPreferences.setSpokenReplies(enabled) }
+    }
+
+    fun setLearnAboutMe(enabled: Boolean) {
+        viewModelScope.launch { userPreferences.setLearnAboutMe(enabled) }
     }
 
     /** Makes [model] the one in use. A chat model is loaded right away in place of the current one. */

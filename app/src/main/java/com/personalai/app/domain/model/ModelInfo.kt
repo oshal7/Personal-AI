@@ -6,6 +6,9 @@ enum class ModelKind {
 
     /** Whisper, run by whisper.cpp: turns speech into text. */
     SPEECH,
+
+    /** The part of a chat model that lets it look at images. Downloaded along with its model. */
+    VISION,
 }
 
 /** Entry in the small, hardcoded registry of downloadable models. */
@@ -17,10 +20,57 @@ data class ModelInfo(
     val approxSizeBytes: Long,
     val sha256: String,
     val kind: ModelKind = ModelKind.CHAT,
-)
+    /** What sets it apart from the others, in one line. */
+    val description: String = "",
+    val vision: ModelInfo? = null,
+) {
+    /** Everything to download to use this model fully. */
+    val downloads: List<ModelInfo> get() = listOfNotNull(this, vision)
+}
 
 object ModelRegistry {
-    val default = ModelInfo(
+    val gemma4E2b = ModelInfo(
+        id = "gemma-4-e2b-it-q4_0",
+        displayName = "Gemma 4 E2B",
+        description = "Recommended. Quick, understands photos, and good at finding tasks and times.",
+        downloadUrl = "https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_0.gguf",
+        fileName = "gemma-4-e2b-it-q4_0.gguf",
+        approxSizeBytes = 2_841_481_184L,
+        sha256 = "8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52",
+        vision = ModelInfo(
+            id = "gemma-4-e2b-it-vision-q8_0",
+            displayName = "Gemma 4 E2B photo support",
+            downloadUrl = "https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF/resolve/main/mmproj-gemma-4-E2B-it-Q8_0.gguf",
+            fileName = "gemma-4-e2b-it-vision-q8_0.gguf",
+            approxSizeBytes = 557_368_096L,
+            sha256 = "042cc2561806cd3b5cb5efb25cab76911e3100c43cc09d854904f921924b1429",
+            kind = ModelKind.VISION,
+        ),
+    )
+
+    val gemma4E4b = ModelInfo(
+        id = "gemma-4-e4b-it-q4_0",
+        displayName = "Gemma 4 E4B",
+        description = "More careful, about half as fast. Understands photos. Needs 12 GB of memory.",
+        downloadUrl = "https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF/resolve/main/gemma-4-E4B-it-Q4_0.gguf",
+        fileName = "gemma-4-e4b-it-q4_0.gguf",
+        approxSizeBytes = 4_590_807_392L,
+        sha256 = "a555b900214b477d8880e7832e0b8925e139b0159640036b09fe472b6f2097f2",
+        vision = ModelInfo(
+            id = "gemma-4-e4b-it-vision-q8_0",
+            displayName = "Gemma 4 E4B photo support",
+            downloadUrl = "https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF/resolve/main/mmproj-gemma-4-E4B-it-Q8_0.gguf",
+            fileName = "gemma-4-e4b-it-vision-q8_0.gguf",
+            approxSizeBytes = 559_874_848L,
+            sha256 = "9257f21a0f5358204b4a612cff83fad2e56412f4f607f0049331ce60c0cf9d34",
+            kind = ModelKind.VISION,
+        ),
+    )
+
+    val default = gemma4E2b
+
+    /** What the app used before Gemma 4. Stays in use on phones that already have it. */
+    val llama3b = ModelInfo(
         id = "llama-3.2-3b-instruct-q4_k_m",
         displayName = "Llama 3.2 3B Instruct (Q4_K_M)",
         downloadUrl = "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf",
@@ -67,7 +117,7 @@ object ModelRegistry {
 
     val gemma3 = ModelInfo(
         id = "gemma-3-4b-it-q4_k_m",
-        displayName = "Gemma 3 4B IT (Q4_K_M) — best for voice journals, needs 8 GB+ RAM",
+        displayName = "Gemma 3 4B IT (Q4_K_M)",
         downloadUrl = "https://huggingface.co/bartowski/google_gemma-3-4b-it-GGUF/resolve/main/google_gemma-3-4b-it-Q4_K_M.gguf",
         fileName = "google_gemma-3-4b-it-q4_k_m.gguf",
         approxSizeBytes = 2_489_758_112L,
@@ -76,7 +126,8 @@ object ModelRegistry {
 
     val whisperTurbo = ModelInfo(
         id = "whisper-large-v3-turbo-q5_0",
-        displayName = "Whisper Large v3 Turbo — most accurate",
+        displayName = "Whisper Large v3 Turbo",
+        description = "Recommended. Most accurate, in every language on the list.",
         downloadUrl = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin",
         fileName = "ggml-large-v3-turbo-q5_0.bin",
         approxSizeBytes = 574_041_195L,
@@ -86,7 +137,8 @@ object ModelRegistry {
 
     val whisperSmall = ModelInfo(
         id = "whisper-small-q5_1",
-        displayName = "Whisper Small — faster, more mistakes in Hindi",
+        displayName = "Whisper Small",
+        description = "Faster and smaller, with many more mistakes outside English.",
         downloadUrl = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin",
         fileName = "ggml-small-q5_1.bin",
         approxSizeBytes = 190_085_487L,
@@ -96,7 +148,7 @@ object ModelRegistry {
 
     val defaultSpeech = whisperTurbo
 
-    val all = listOf(default, llama1b, qwen3b, phi35mini, gemma2b, gemma3, whisperTurbo, whisperSmall)
+    val all = listOf(gemma4E2b, gemma4E4b, gemma3, llama3b, llama1b, qwen3b, phi35mini, gemma2b, whisperTurbo, whisperSmall)
 
-    fun byId(id: String): ModelInfo = all.firstOrNull { it.id == id } ?: default
+    fun byId(id: String): ModelInfo = all.flatMap { it.downloads }.firstOrNull { it.id == id } ?: default
 }

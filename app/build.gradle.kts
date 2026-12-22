@@ -13,8 +13,8 @@ android {
         applicationId = "com.personalai.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 11
-        versionName = "0.11.0"
+        versionCode = 12
+        versionName = "0.12.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -66,6 +66,9 @@ android {
     }
 
     packaging {
+        // llama.cpp picks the CPU build for this phone's processor by looking through the library
+        // folder, which stays empty unless Android unpacks the libraries.
+        jniLibs.useLegacyPackaging = true
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
