@@ -200,6 +200,11 @@
     <string name="settings_language_subtitle">Works offline with no extra download: the speech and chat models already include these languages. Keep only the ones you use, so they aren\'t confused with each other.</string>
     <string name="settings_language_add">Add a language</string>
     <string name="settings_language_remove">Remove %1$s</string>
+    <string name="settings_theme_title">Appearance</string>
+    <string name="settings_theme_subtitle">Automatic follows your phone\'s dark mode.</string>
+    <string name="settings_theme_system">Automatic</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
     <string name="settings_assistant_title">Assistant</string>
     <string name="settings_assistant_subtitle">How it answers and what it remembers. All of it stays on this phone.</string>
     <string name="settings_spoken_replies">Read answers aloud</string>

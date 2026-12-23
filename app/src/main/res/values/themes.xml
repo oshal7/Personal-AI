@@ -1,4 +1,6 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Base window theme; Compose handles actual UI theming in ui/theme/Theme.kt -->
-    <style name="Theme.PersonalAI" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.PersonalAI" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
 </resources>

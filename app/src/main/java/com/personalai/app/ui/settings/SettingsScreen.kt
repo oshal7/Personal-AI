@@ -26,6 +26,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
@@ -53,6 +54,7 @@ import com.personalai.app.R
 import com.personalai.app.domain.model.Language
 import com.personalai.app.domain.model.Languages
 import com.personalai.app.domain.model.ModelKind
+import com.personalai.app.domain.model.ThemeMode
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -61,6 +63,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onOpenMemor
     val isSwitching by viewModel.isSwitching.collectAsState()
     val languages by viewModel.languages.collectAsState()
     val spokenReplies by viewModel.spokenReplies.collectAsState()
+    val themeMode by viewModel.themeMode.collectAsState()
     val learnAboutMe by viewModel.learnAboutMe.collectAsState()
 
     Scaffold(
@@ -93,6 +96,15 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onOpenMemor
             item { SectionHeader(R.string.settings_quick_title, R.string.settings_quick_subtitle) }
             item { QuickAccessOptions() }
 
+            item { SectionHeader(R.string.settings_theme_title, R.string.settings_theme_subtitle) }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for ((mode, label) in themeModes) {
+                        FilterChip(selected = mode == themeMode, onClick = { viewModel.setThemeMode(mode) }, label = { Text(stringResource(label)) })
+                    }
+                }
+            }
+
             item { SectionHeader(R.string.settings_assistant_title, R.string.settings_assistant_subtitle) }
             item {
                 SwitchRow(R.string.settings_spoken_replies, R.string.settings_spoken_replies_hint, spokenReplies, viewModel::setSpokenReplies)
@@ -116,6 +128,12 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit, onOpenMemor
         }
     }
 }
+
+private val themeModes = listOf(
+    ThemeMode.SYSTEM to R.string.settings_theme_system,
+    ThemeMode.LIGHT to R.string.settings_theme_light,
+    ThemeMode.DARK to R.string.settings_theme_dark,
+)
 
 private val modelSections = listOf(
     Triple(ModelKind.SPEECH, R.string.settings_speech_title, R.string.settings_speech_subtitle),

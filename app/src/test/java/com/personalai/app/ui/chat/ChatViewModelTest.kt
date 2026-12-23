@@ -26,6 +26,7 @@ import com.personalai.app.domain.model.Language
 import com.personalai.app.domain.model.Languages
 import com.personalai.app.domain.model.ModelInfo
 import com.personalai.app.domain.model.ModelRegistry
+import com.personalai.app.domain.model.ThemeMode
 import com.personalai.app.journal.FakeNoteDao
 import com.personalai.app.journal.FakeRecordingDao
 import com.personalai.app.journal.LlmCoordinator
@@ -183,6 +184,7 @@ internal class FakeUserPreferences : UserPreferences {
     override val languages: Flow<List<Language>> = MutableStateFlow(listOf(Languages.english))
     override val spokenReplies: Flow<Boolean> = MutableStateFlow(true)
     override val learnAboutMe: Flow<Boolean> = MutableStateFlow(true)
+    override val themeMode: Flow<ThemeMode> = MutableStateFlow(ThemeMode.SYSTEM)
     override val suggestions = MutableStateFlow<List<String>>(emptyList())
 
     override suspend fun setActiveModel(model: ModelInfo) {
@@ -194,6 +196,7 @@ internal class FakeUserPreferences : UserPreferences {
     override suspend fun setLanguages(languages: List<Language>) = Unit
     override suspend fun setSpokenReplies(enabled: Boolean) = Unit
     override suspend fun setLearnAboutMe(enabled: Boolean) = Unit
+    override suspend fun setThemeMode(mode: ThemeMode) = Unit
     override suspend fun setSuggestions(suggestions: List<String>) {
         this.suggestions.value = suggestions
     }

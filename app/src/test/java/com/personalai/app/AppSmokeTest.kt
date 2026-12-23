@@ -6,10 +6,14 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.Uri
+import androidx.core.graphics.Insets
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -22,6 +26,7 @@ import com.personalai.app.data.db.AppDatabase
 import com.personalai.app.data.db.RecordingEntity
 import com.personalai.app.data.db.RecordingStatus
 import com.personalai.app.domain.model.ModelRegistry
+import com.personalai.app.domain.model.ThemeMode
 import com.personalai.app.journal.Insights
 import com.personalai.app.journal.TodoDraft
 import com.personalai.app.quick.QuickTalkActivity
@@ -31,6 +36,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -124,6 +130,13 @@ class AppSmokeTest {
             waitFor("Remove Thai", inDescription = true)
             assertEquals(listOf("en", "hi", "th"), runBlocking { app.userPreferences.languages.first().map { it.code } })
             scenario.capture("settings")
+            compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(app.getString(R.string.settings_theme_dark)))
+            compose.onNodeWithText(app.getString(R.string.settings_theme_dark)).performClick()
+            compose.waitUntil(5_000) { compose.onAllNodes(hasText(app.getString(R.string.settings_theme_dark)) and isSelected()).fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(ThemeMode.DARK, runBlocking { app.userPreferences.themeMode.first() })
+            scenario.capture("theme")
+            compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(app.getString(R.string.settings_theme_system)))
+            compose.onNodeWithText(app.getString(R.string.settings_theme_system)).performClick()
             compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(app.getString(R.string.memory_title)))
             compose.onNodeWithText(app.getString(R.string.memory_title)).performClick()
             waitFor("Has a sister, Neha")
@@ -145,6 +158,14 @@ class AppSmokeTest {
             waitFor(app.getString(R.string.photo_needs_download))
             compose.waitUntil(5_000) { compose.onAllNodes(hasContentDescription(app.getString(R.string.photo))).fetchSemanticsNodes().isNotEmpty() }
             scenario.capture("photo")
+
+            val density = app.resources.displayMetrics.density
+            val keyboardTop = scenario.showSystemBars(keyboardDp = 300)
+            compose.waitUntil(5_000) {
+                compose.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInWindow.bottom <= keyboardTop
+            }
+            assertTrue(compose.onNodeWithContentDescription(app.getString(R.string.chat_open_history)).fetchSemanticsNode().boundsInWindow.top >= 24 * density)
+            scenario.capture("keyboard")
         }
         model.delete()
     }
@@ -202,6 +223,24 @@ class AppSmokeTest {
 
     private fun waitFor(text: String, inDescription: Boolean = false) =
         compose.waitUntil(5_000) { compose.onAllNodes(if (inDescription) hasContentDescription(text) else hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+
+    /** Pretends the phone has a status bar, navigation buttons and an open keyboard. Returns where the keyboard starts. */
+    private fun ActivityScenario<MainActivity>.showSystemBars(keyboardDp: Int): Float {
+        val density = app.resources.displayMetrics.density
+        fun px(dp: Int) = (dp * density).toInt()
+        val insets = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, px(24), 0, 0))
+            .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, px(48)))
+            .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, px(keyboardDp)))
+            .setVisible(WindowInsetsCompat.Type.ime(), true)
+            .build()
+        var height = 0
+        onActivity {
+            height = it.window.decorView.height
+            it.window.decorView.dispatchApplyWindowInsets(insets.toWindowInsets())
+        }
+        return height - px(keyboardDp).toFloat()
+    }
 
     /** Saves pictures of the screens when run with SCREENSHOT_DIR set. */
     private fun ActivityScenario<MainActivity>.capture(name: String) {

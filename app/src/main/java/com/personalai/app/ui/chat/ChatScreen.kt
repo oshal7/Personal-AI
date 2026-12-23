@@ -138,6 +138,7 @@ fun ChatScreen(
     val voiceState by viewModel.voiceState.collectAsState()
     val ttsState by viewModel.ttsState.collectAsState()
     val activeSpaceName by viewModel.activeSpaceName.collectAsState()
+    val modelName by viewModel.modelName.collectAsState()
     val isModelBusyElsewhere by viewModel.isModelBusyElsewhere.collectAsState()
     val listState = rememberLazyListState()
     var speakingMessageId by remember { mutableStateOf<Long?>(null) }
@@ -184,9 +185,11 @@ fun ChatScreen(
                 title = {
                     Column {
                         Text(stringResource(R.string.tab_ask))
-                        activeSpaceName?.let {
-                            Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                        Text(
+                            listOfNotNull(activeSpaceName, modelName).joinToString(" · "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 },
                 navigationIcon = {

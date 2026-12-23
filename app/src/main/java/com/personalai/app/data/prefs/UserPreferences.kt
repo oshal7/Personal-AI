@@ -10,6 +10,7 @@ import com.personalai.app.domain.model.Language
 import com.personalai.app.domain.model.Languages
 import com.personalai.app.domain.model.ModelInfo
 import com.personalai.app.domain.model.ModelRegistry
+import com.personalai.app.domain.model.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -23,6 +24,7 @@ private val SPEECH_LANGUAGE = stringPreferencesKey("speech_language")
 private val SPEECH_LANGUAGES = stringPreferencesKey("speech_languages")
 private val SPOKEN_REPLIES = booleanPreferencesKey("spoken_replies")
 private val LEARN_ABOUT_ME = booleanPreferencesKey("learn_about_me")
+private val THEME_MODE = stringPreferencesKey("theme_mode")
 private val SUGGESTIONS = stringPreferencesKey("suggestions")
 
 /** Persists lightweight user settings. */
@@ -39,6 +41,8 @@ interface UserPreferences {
     /** Whether lasting facts about the user are remembered from recordings and chats. */
     val learnAboutMe: Flow<Boolean>
 
+    val themeMode: Flow<ThemeMode>
+
     /** Things to ask the assistant, thought up from recent recordings and tasks. */
     val suggestions: Flow<List<String>>
 
@@ -47,6 +51,7 @@ interface UserPreferences {
     suspend fun setLanguages(languages: List<Language>)
     suspend fun setSpokenReplies(enabled: Boolean)
     suspend fun setLearnAboutMe(enabled: Boolean)
+    suspend fun setThemeMode(mode: ThemeMode)
     suspend fun setSuggestions(suggestions: List<String>)
 }
 
@@ -77,6 +82,10 @@ class UserPreferencesImpl(private val context: Context, private val isDownloaded
 
     override val learnAboutMe: Flow<Boolean> = context.dataStore.data.map { it[LEARN_ABOUT_ME] ?: true }
 
+    override val themeMode: Flow<ThemeMode> = context.dataStore.data.map { prefs ->
+        ThemeMode.entries.firstOrNull { it.name == prefs[THEME_MODE] } ?: ThemeMode.SYSTEM
+    }
+
     override val suggestions: Flow<List<String>> = context.dataStore.data.map { prefs -> prefs[SUGGESTIONS].orEmpty().lines().filter { it.isNotBlank() } }
 
     override suspend fun setActiveModel(model: ModelInfo) = save(ACTIVE_MODEL_ID, model.id)
@@ -88,6 +97,8 @@ class UserPreferencesImpl(private val context: Context, private val isDownloaded
     override suspend fun setSpokenReplies(enabled: Boolean) = save(SPOKEN_REPLIES, enabled)
 
     override suspend fun setLearnAboutMe(enabled: Boolean) = save(LEARN_ABOUT_ME, enabled)
+
+    override suspend fun setThemeMode(mode: ThemeMode) = save(THEME_MODE, mode.name)
 
     override suspend fun setSuggestions(suggestions: List<String>) = save(SUGGESTIONS, suggestions.joinToString("\n") { it.replace('\n', ' ') })
 

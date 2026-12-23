@@ -150,5 +150,8 @@ object ModelRegistry {
 
     val all = listOf(gemma4E2b, gemma4E4b, gemma3, llama3b, llama1b, qwen3b, phi35mini, gemma2b, whisperTurbo, whisperSmall)
 
+    /** The ones worth downloading today. The rest are kept for phones that already have them. */
+    val offered = listOf(gemma4E2b, gemma4E4b, whisperTurbo, whisperSmall)
+
     fun byId(id: String): ModelInfo = all.flatMap { it.downloads }.firstOrNull { it.id == id } ?: default
 }

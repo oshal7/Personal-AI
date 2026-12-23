@@ -7,11 +7,11 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -82,7 +82,7 @@ import com.personalai.app.ui.spaces.SpacesScreen
 import com.personalai.app.ui.spaces.SpacesViewModel
 import com.personalai.app.ui.tasks.TasksScreen
 import com.personalai.app.ui.tasks.TasksViewModel
-import com.personalai.app.ui.theme.PersonalAITheme
+import com.personalai.app.ui.theme.setThemedContent
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -130,11 +130,9 @@ class MainActivity : ComponentActivity() {
         val app = application as PersonalAiApplication
         if (savedInstanceState == null) destination = destinationOf(intent)
 
-        setContent {
-            PersonalAITheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    PersonalAiNavHost(app, destination, onDestinationShown = { destination = null })
-                }
+        setThemedContent {
+            Surface(modifier = Modifier.fillMaxSize()) {
+                PersonalAiNavHost(app, destination, onDestinationShown = { destination = null })
             }
         }
     }
@@ -236,7 +234,7 @@ private fun PersonalAiNavHost(app: PersonalAiApplication, destination: Destinati
             }
         },
     ) { padding ->
-        AppScreens(app, navController, Modifier.padding(padding).consumeWindowInsets(padding), pendingRequest, onRequestHandled = { pendingRequest = null }, ask)
+        AppScreens(app, navController, Modifier.padding(padding).consumeWindowInsets(padding).imePadding(), pendingRequest, onRequestHandled = { pendingRequest = null }, ask)
     }
 
     active?.takeIf { isRecorderOpen }?.let {

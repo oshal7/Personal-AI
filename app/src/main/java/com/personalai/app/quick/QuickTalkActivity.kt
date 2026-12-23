@@ -7,7 +7,6 @@ import android.os.Bundle
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -22,7 +21,7 @@ import com.personalai.app.ui.recorder.RecorderScreen
 import com.personalai.app.ui.recorder.RecordingSaved
 import com.personalai.app.ui.recorder.canRecord
 import com.personalai.app.ui.recorder.recordingPermissions
-import com.personalai.app.ui.theme.PersonalAITheme
+import com.personalai.app.ui.theme.setThemedContent
 import kotlinx.coroutines.delay
 
 /**
@@ -52,7 +51,7 @@ class QuickTalkActivity : ComponentActivity() {
         }
         shouldStart = savedInstanceState == null
 
-        setContent {
+        setThemedContent {
             val active by app.recorder.active.collectAsState()
             val error by app.recorder.error.collectAsState()
             var hasRecorded by remember { mutableStateOf(false) }
@@ -65,10 +64,8 @@ class QuickTalkActivity : ComponentActivity() {
                     finishAndRemoveTask()
                 }
             }
-            PersonalAITheme {
-                val recording = active
-                if (recording != null) RecorderScreen(recording, onStop = app.recorder::stop) else if (hasRecorded) RecordingSaved()
-            }
+            val recording = active
+            if (recording != null) RecorderScreen(recording, onStop = app.recorder::stop) else if (hasRecorded) RecordingSaved()
         }
     }
 

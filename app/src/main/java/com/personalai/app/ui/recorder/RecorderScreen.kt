@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -45,6 +46,7 @@ import com.personalai.app.R
 import com.personalai.app.journal.ActiveRecording
 import com.personalai.app.service.RecordingService
 import com.personalai.app.ui.common.formatDuration
+import com.personalai.app.ui.theme.RecordRed
 
 /** The whole screen while recording: time, sound level, pause and stop, and nothing to distract from talking. */
 @Composable
@@ -98,7 +100,7 @@ fun RecorderScreen(active: ActiveRecording, onStop: () -> Unit, onMinimize: (() 
                 FilledIconButton(
                     onClick = onStop,
                     modifier = Modifier.size(96.dp),
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.error),
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = RecordRed, contentColor = Color.White),
                 ) {
                     Icon(Icons.Filled.Stop, contentDescription = stringResource(R.string.recording_stop), modifier = Modifier.size(44.dp))
                 }
