@@ -31,6 +31,8 @@ data class ModelUiItem(
     val downloadError: String?,
     /** Set when the model is there but the part that lets it see photos isn't. */
     val canAddPhotos: Boolean,
+    /** Another app (e.g. Wander) already has this model; it's used from there, no download. */
+    val sharedFrom: String? = null,
 )
 
 /**
@@ -74,9 +76,11 @@ class SettingsViewModel(
         val progress = (modelRepository.downloadState.value as? DownloadProgress.InProgress)
             ?.takeIf { model.downloads.any { it.id == modelRepository.currentDownload.value?.id } }
         val isDownloaded = modelRepository.isDownloaded(model)
+        val sharedFrom = modelRepository.sharedCopy(model)?.appName
         return ModelUiItem(
             model = model,
-            isActive = isDownloaded && model.id in activeIds,
+            isActive = (isDownloaded || sharedFrom != null) && model.id in activeIds,
+            sharedFrom = sharedFrom,
             isDownloaded = isDownloaded,
             isQueued = modelRepository.queuedDownloads.value.any { queued -> model.downloads.any { it.id == queued.id } },
             downloadPercent = progress?.let {
@@ -93,7 +97,7 @@ class SettingsViewModel(
             if (model.kind == ModelKind.SPEECH && !modelRepository.isDownloaded(userPreferences.speechModel.first())) {
                 userPreferences.setSpeechModel(model)
             }
-            if (model.kind == ModelKind.CHAT && !modelRepository.isDownloaded(userPreferences.activeModel.first())) {
+            if (model.kind == ModelKind.CHAT && !modelRepository.isAvailable(userPreferences.activeModel.first())) {
                 userPreferences.setActiveModel(model)
             }
             startDownload(model)
@@ -130,7 +134,7 @@ class SettingsViewModel(
 
     /** Makes [model] the one in use. A chat model is loaded right away in place of the current one. */
     fun setActive(model: ModelInfo) {
-        if (!modelRepository.isDownloaded(model) || _isSwitching.value) return
+        if (!modelRepository.isAvailable(model) || _isSwitching.value) return
         viewModelScope.launch(Dispatchers.IO) {
             _isSwitching.value = true
             try {

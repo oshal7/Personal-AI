@@ -216,6 +216,11 @@ internal class FakeLlamaSession : LlamaSession {
         _state.value = LlamaSession.State.ModelReady
     }
 
+    override suspend fun loadModelFromFd(file: android.os.ParcelFileDescriptor, label: String) {
+        loadModelCalls++
+        _state.value = LlamaSession.State.ModelReady
+    }
+
     val systemPrompts = mutableListOf<String>()
 
     override suspend fun setSystemPrompt(systemPrompt: String) {

@@ -65,11 +65,26 @@ class LlmCoordinator(
     suspend fun switchTo(model: ModelInfo) = mutex.withLock {
         owner = null
         session.cleanUp()
-        session.loadModel(modelRepository.localFile(model).absolutePath)
+        loadChatModel(model)
         userPreferences.setActiveModel(model)
     }
 
-    override suspend fun isReady(): Boolean = modelRepository.isDownloaded(userPreferences.activeModel.first())
+    override suspend fun isReady(): Boolean = modelRepository.isAvailable(userPreferences.activeModel.first())
+
+    /**
+     * Loads [model] from this app's download, or straight from another app's copy (e.g. Wander's)
+     * when only that one exists, so the same model is never downloaded twice.
+     */
+    private suspend fun loadChatModel(model: ModelInfo) {
+        val copy = modelRepository.sharedCopy(model)
+        val fd = copy?.let { modelRepository.shared.open(it) }
+        if (copy != null && fd != null) {
+            session.loadModelFromFd(fd, "${model.displayName} from ${copy.appName}")
+        } else {
+            // This app's own download (the session reports a missing file as a load error).
+            session.loadModel(modelRepository.localFile(model).absolutePath)
+        }
+    }
 
     override suspend fun generate(system: String, user: String, maxTokens: Int): String = mutex.withLock {
         _isWorkingInBackground.value = true
@@ -103,7 +118,7 @@ class LlmCoordinator(
             is LlamaSession.State.ModelReady -> true
             is LlamaSession.State.Initialized -> try {
                 owner = null
-                session.loadModel(modelRepository.localFile(userPreferences.activeModel.first()).absolutePath)
+                loadChatModel(userPreferences.activeModel.first())
                 true
             } catch (e: CancellationException) {
                 throw e

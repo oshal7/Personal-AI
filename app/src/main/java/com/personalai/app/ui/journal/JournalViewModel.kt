@@ -37,7 +37,8 @@ fun observeMissingModels(modelRepository: ModelRepository, userPreferences: User
     combine(modelRepository.currentDownload, modelRepository.queuedDownloads) { current, queued -> listOfNotNull(current) + queued },
     modelRepository.downloadErrors,
 ) { speech, chat, downloading, errors ->
-    val missing = listOf(speech, chat).filterNot(modelRepository::isDownloaded)
+    // A chat model shared by another app (e.g. Wander) counts; speech models must be local.
+    val missing = listOf(speech, chat).filterNot { if (it.kind == com.personalai.app.domain.model.ModelKind.CHAT) modelRepository.isAvailable(it) else modelRepository.isDownloaded(it) }
     MissingModels(
         speech = speech.takeIf { it in missing },
         chat = chat.takeIf { it in missing },

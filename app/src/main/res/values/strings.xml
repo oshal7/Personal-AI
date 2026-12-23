@@ -241,4 +241,5 @@
     <string name="transcript_refined">Refined</string>
     <string name="transcript_original">Original</string>
     <string name="status_refining">Writing a clean version…</string>
+    <string name="settings_model_shared_from">Already on this phone in %1$s. No download needed.</string>
 </resources>

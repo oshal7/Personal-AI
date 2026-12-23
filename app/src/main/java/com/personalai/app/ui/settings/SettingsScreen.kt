@@ -240,6 +240,13 @@ private fun ModelRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
+            if (item.sharedFrom != null && !item.isDownloaded) {
+                Text(
+                    stringResource(R.string.settings_model_shared_from, item.sharedFrom),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
             if (item.downloadPercent != null) {
                 LinearProgressIndicator(
                     progress = { item.downloadPercent / 100f },
@@ -278,6 +285,12 @@ private fun ModelRow(
                         }
                     }
                     isWaiting -> Unit
+                    // Another app on this phone has it: use that copy instead of downloading.
+                    item.sharedFrom != null -> {
+                        Button(onClick = onUse, enabled = !switchDisabled) {
+                            Text(stringResource(R.string.settings_model_use))
+                        }
+                    }
                     else -> {
                         OutlinedButton(onClick = onDownload) {
                             Text(stringResource(R.string.settings_model_download))

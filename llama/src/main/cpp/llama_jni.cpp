@@ -1,4 +1,5 @@
 #include <jni.h>
+#include <cstdio>
 #include <string>
 #include <sstream>
 #include <unistd.h>
@@ -59,6 +60,41 @@ Java_com_personalai_llama_internal_LlamaEngineImpl_load(JNIEnv *env, jobject, js
         return 1;
     }
     g_model = model;
+    return 0;
+}
+
+/**
+ * Loads a model from a file descriptor, e.g. one another app shares through a ContentProvider
+ * (so models downloaded by one app are used by the others without a copy). Takes ownership of
+ * [fd]; the FILE stays open while the model is loaded and is closed in unload().
+ */
+static FILE *g_model_file = nullptr;
+
+extern "C"
+JNIEXPORT jint JNICALL
+Java_com_personalai_llama_internal_LlamaEngineImpl_loadFd(JNIEnv * /*env*/, jobject, jint fd) {
+    FILE *file = fdopen(fd, "rb");
+    if (!file) {
+        close(fd);
+        LOGe("%s: fdopen failed", __func__);
+        return 1;
+    }
+    llama_model_params model_params = llama_model_default_params();
+    fseek(file, 0, SEEK_SET);
+    auto *model = llama_model_load_from_file_ptr(file, model_params);
+    if (!model) {
+        // Mapping another app's file can be refused; reading it into memory still works.
+        LOGw("%s: load with mmap failed, retrying without", __func__);
+        model_params.use_mmap = false;
+        fseek(file, 0, SEEK_SET);
+        model = llama_model_load_from_file_ptr(file, model_params);
+    }
+    if (!model) {
+        fclose(file);
+        return 1;
+    }
+    g_model = model;
+    g_model_file = file;
     return 0;
 }
 
@@ -367,6 +403,8 @@ Java_com_personalai_llama_internal_LlamaEngineImpl_unload(JNIEnv * /*unused*/, j
     g_vision = nullptr;
     if (g_context) llama_free(g_context);
     if (g_model) llama_model_free(g_model);
+    if (g_model_file) fclose(g_model_file);
+    g_model_file = nullptr;
     g_sampler = nullptr;
     g_context = nullptr;
     g_model = nullptr;

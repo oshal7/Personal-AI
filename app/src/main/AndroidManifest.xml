@@ -28,6 +28,10 @@
     <!-- Apps that recordings can be sent to; see ConnectedApps. -->
     <queries>
         <package android:name="com.oshal.wander" />
+        <!-- The user's other AI apps that share their downloaded models (e.g. Wander). -->
+        <intent>
+            <action android:name="com.oshal.ai.action.SHARED_MODELS" />
+        </intent>
     </queries>
 
     <application
@@ -110,6 +114,17 @@
         </receiver>
 
         <!-- Gives the camera app one file to write a photo into. -->
+        <!-- Read-only access to Personal AI's downloaded model files for the user's other AI apps,
+             so the same model is never downloaded twice. Serves model files only. -->
+        <provider
+            android:name=".data.shared.PersonalAiModelsProvider"
+            android:authorities="${applicationId}.sharedmodels"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.oshal.ai.action.SHARED_MODELS" />
+            </intent-filter>
+        </provider>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

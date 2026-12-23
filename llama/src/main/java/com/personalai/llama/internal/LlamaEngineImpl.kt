@@ -46,6 +46,7 @@ internal class LlamaEngineImpl private constructor(nativeLibraryDir: String) : L
 
     private external fun init(nativeLibraryDir: String)
     private external fun load(modelPath: String): Int
+    private external fun loadFd(fd: Int): Int
     private external fun prepare(): Int
     private external fun loadProjector(path: String): Int
     private external fun processSystemPrompt(systemPrompt: String): Int
@@ -100,6 +101,22 @@ internal class LlamaEngineImpl private constructor(nativeLibraryDir: String) : L
             _state.value = State.ModelReady
         } catch (e: Exception) {
             Log.e(TAG, "Failed to load model: $pathToModel", e)
+            _state.value = State.Error(e)
+            throw e
+        }
+    }
+
+    override suspend fun loadModelFromFd(file: android.os.ParcelFileDescriptor, label: String) = withContext(llamaDispatcher) {
+        check(_state.value is State.Initialized) { "Cannot load model in state ${_state.value}" }
+        try {
+            _state.value = State.LoadingModel
+            // The native side owns the descriptor from here (and closes it on unload).
+            if (loadFd(file.detachFd()) != 0) throw UnsupportedModelException()
+            if (prepare() != 0) throw IOException("Failed to prepare inference context")
+            cancelGeneration = false
+            _state.value = State.ModelReady
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to load shared model: $label", e)
             _state.value = State.Error(e)
             throw e
         }

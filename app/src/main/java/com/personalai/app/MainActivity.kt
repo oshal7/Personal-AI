@@ -383,7 +383,7 @@ private fun AppScreens(
 @Composable
 private fun ChatModelGate(app: PersonalAiApplication, chat: @Composable () -> Unit) {
     var isReady by remember { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(Unit) { isReady = app.modelRepository.isDownloaded(app.userPreferences.activeModel.first()) }
+    LaunchedEffect(Unit) { isReady = app.modelRepository.isAvailable(app.userPreferences.activeModel.first()) }
 
     when (isReady) {
         null -> Unit

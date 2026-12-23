@@ -16,6 +16,12 @@ interface LlamaSession {
     /** Loads a GGUF model from [pathToModel]. Throws [UnsupportedModelException] on failure. */
     suspend fun loadModel(pathToModel: String)
 
+    /**
+     * Loads a GGUF model from an open file, e.g. one another app shares (so a model downloaded by
+     * one app is used by the others without a second copy). Takes ownership of [file].
+     */
+    suspend fun loadModelFromFd(file: android.os.ParcelFileDescriptor, label: String)
+
     /** Sets the system prompt. Must be called once, immediately after [loadModel]. */
     suspend fun setSystemPrompt(systemPrompt: String)
 

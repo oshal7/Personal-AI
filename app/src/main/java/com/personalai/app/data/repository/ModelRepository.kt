@@ -2,6 +2,7 @@ package com.personalai.app.data.repository
 
 import android.content.Context
 import com.personalai.app.domain.model.ModelInfo
+import com.personalai.app.domain.model.ModelKind
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
@@ -46,6 +47,16 @@ class ModelRepository(private val context: Context) {
     fun localFile(model: ModelInfo): File = File(modelsDir, model.fileName)
 
     fun isDownloaded(model: ModelInfo): Boolean = localFile(model).let { it.exists() && it.length() > 0 }
+
+    /** Models the user's other AI apps (e.g. Wander) downloaded and share. */
+    val shared = com.personalai.app.data.shared.SharedModelsClient(context)
+
+    /** Another app's copy of [model], used instead of downloading it again. Chat models only. */
+    fun sharedCopy(model: ModelInfo): com.personalai.app.data.shared.SharedModel? =
+        if (model.kind == ModelKind.CHAT && !isDownloaded(model)) shared.find(model.fileName) else null
+
+    /** True when [model] can be used: downloaded here, or shared by another app on this phone. */
+    fun isAvailable(model: ModelInfo): Boolean = isDownloaded(model) || sharedCopy(model) != null
 
     private val _downloadState = MutableStateFlow<DownloadProgress?>(null)
 
