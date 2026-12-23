@@ -75,7 +75,27 @@ android {
     }
 }
 
+// Robolectric normally downloads its Android images while the tests run, without retrying, so one
+// refused request fails them all. Gradle fetches them like any other dependency instead. They are
+// versions of the same library, so each needs its own configuration to not replace the other.
+val robolectricAndroid14: Configuration by configurations.creating { isTransitive = false }
+val robolectricAndroid15: Configuration by configurations.creating { isTransitive = false }
+val robolectricAndroidDir = layout.buildDirectory.dir("robolectric-android")
+val copyRobolectricAndroid by tasks.registering(Sync::class) {
+    from(robolectricAndroid14, robolectricAndroid15)
+    into(robolectricAndroidDir)
+}
+
+tasks.withType<Test>().configureEach {
+    dependsOn(copyRobolectricAndroid)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", robolectricAndroidDir.get().asFile.path)
+}
+
 dependencies {
+    robolectricAndroid14(libs.robolectric.android14)
+    robolectricAndroid15(libs.robolectric.android15)
+
     implementation(project(":llama"))
     implementation(project(":whisper"))
 

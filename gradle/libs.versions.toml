@@ -21,6 +21,9 @@ espressoCore = "3.6.1"
 mockk = "1.13.13"
 coroutinesTest = "1.9.0"
 robolectric = "4.14.1"
+# Android images for this Robolectric version: the one tests run on, and the newest, which it always loads too.
+robolectricAndroid14 = "14-robolectric-10818077-i7"
+robolectricAndroid15 = "15-robolectric-12650502-i7"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -54,6 +57,8 @@ mockk = { group = "io.mockk", name = "mockk", version.ref = "mockk" }
 okhttp-mockwebserver = { group = "com.squareup.okhttp3", name = "mockwebserver", version.ref = "okhttp" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutinesTest" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
+robolectric-android14 = { group = "org.robolectric", name = "android-all-instrumented", version.ref = "robolectricAndroid14" }
+robolectric-android15 = { group = "org.robolectric", name = "android-all-instrumented", version.ref = "robolectricAndroid15" }
 androidx-compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4" }
 
 [plugins]

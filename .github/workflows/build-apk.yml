@@ -23,6 +23,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          # Keeps downloaded dependencies between builds.
+          cache: gradle
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
